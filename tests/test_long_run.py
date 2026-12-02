@@ -50,6 +50,7 @@ def text_of(content):
 
 def test_state_compaction_keeps_context_bounded_over_long_loops(monkeypatch):
     monkeypatch.setenv("KARRY_COMPACT_EVERY", "4")
+    monkeypatch.setenv("KARRY_LOOP_MAX_STEPS", "200")
     fake = client(tool_steps=90)
     result = AgentCore(client=fake, registry=registry(), light_provider=None).run("長いタスク")
     assert result.text == "完了" and result.steps == 91 and result.tool_calls == 90
@@ -64,6 +65,7 @@ def test_state_compaction_keeps_context_bounded_over_long_loops(monkeypatch):
 
 def test_compaction_can_be_disabled(monkeypatch):
     monkeypatch.setenv("KARRY_COMPACT_EVERY", "0")
+    monkeypatch.setenv("KARRY_LOOP_MAX_STEPS", "200")
     fake = client(tool_steps=10)
     result = AgentCore(client=fake, registry=registry(), light_provider=None).run("タスク")
     assert result.metrics.compactions == 0
