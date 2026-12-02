@@ -148,7 +148,7 @@ Phase 16 の FastAPI では `/chat` がセッション履歴を保持し、`/run
 
 ### URL解析の短縮経路
 
-単独URLまたは単一ページの解析・要約・改善提案依頼は、`fetch_and_summarize_url`を1回実行し、抽出済みタイトル・本文3000文字・見出し・構造からツールなしのモデル生成で回答します。正常時は2ステップ・1ツール実行、通常1モデル呼び出しです。一般ループの既定上限は100、`KARRY_MAX_TOOL_STEPS`で1～200へ設定できます（長時間実行は [docs/long-run.md](docs/long-run.md)）。取得失敗・JavaScriptページの制約や複合依頼の扱いは [docs/fast-url-analysis.md](docs/fast-url-analysis.md) を参照してください。
+単独URLまたは単一ページの解析・要約・改善提案依頼は、`fetch_and_summarize_url`を1回実行し、抽出済みタイトル・本文3000文字・見出し・構造からツールなしのモデル生成で回答します。正常時は2ステップ・1ツール実行、通常1モデル呼び出しです。一般ループは1タスク最大10ステップ・連続失敗2回・300秒で安全停止します（`KARRY_LOOP_*`で変更可、`KARRY_MAX_TOOL_STEPS`は1～200）（長時間実行は [docs/long-run.md](docs/long-run.md)）。取得失敗・JavaScriptページの制約や複合依頼の扱いは [docs/fast-url-analysis.md](docs/fast-url-analysis.md) を参照してください。
 
 ### 長時間・低コストの自律実行
 

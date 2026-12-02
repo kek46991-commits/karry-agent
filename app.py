@@ -1,6 +1,8 @@
 """karry-agent の軽量 FastAPI REST / chat UI shell。"""
 from __future__ import annotations
 
+import contextvars
+import queue
 import threading
 import uuid
 import json
@@ -29,6 +31,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, model_vali
 
 
 from karry_agent.calendar_secrets import calendar_secret_status
+from karry_agent import agent_loop
 from karry_agent.core import AgentCore, AgentMetrics, AgentResult, gemini_status as _gemini_status
 from karry_agent.memory import ConversationMemory
 from karry_agent.privacy import PrivateModeSession, has_passphrase
@@ -1048,11 +1051,47 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
+def _run_with_progress(run: Any, *, live: bool = True, heartbeat: float = 15.0):
+    """Run ``run`` in a worker thread and yield ("progress", event) as the agent loop reports steps, then ("result", value)."""
+    if not live:
+        yield "result", run()
+        return
+    events: queue.Queue[tuple[str, Any]] = queue.Queue()
+    context = contextvars.copy_context()
+
+    def worker() -> None:
+        token = agent_loop.set_progress_listener(lambda event: events.put(("progress", event)))
+        try:
+            events.put(("result", run()))
+        except BaseException as exc:  # noqa: BLE001 - re-raised in the streaming generator
+            events.put(("error", exc))
+        finally:
+            agent_loop.reset_progress_listener(token)
+
+    threading.Thread(target=lambda: context.run(worker), daemon=True, name="agent-loop-stream").start()
+    while True:
+        try:
+            kind, item = events.get(timeout=heartbeat)
+        except queue.Empty:
+            yield "progress", {"message": "処理を続けています…", "heartbeat": True}
+            continue
+        if kind == "error":
+            raise item
+        yield kind, item
+        if kind == "result":
+            return
+
+
 def _stream_chat(request: RunRequest, agent: AgentCore, *, task_mode: bool = False):
     """実行開始後にトレースを SSE として返す最小ストリーミング基盤。"""
     try:
         yield _sse("started", {"isSecret": True} if request.is_secret else {"prompt": mask_text(request.prompt)})
-        response = _execute(request, agent, task_mode=task_mode)
+        response = None
+        for kind, item in _run_with_progress(lambda: _execute(request, agent, task_mode=task_mode), live=not request.is_secret):
+            if kind == "progress":
+                yield _sse("progress", item)
+            else:
+                response = item
         payload = response if isinstance(response, dict) else response.model_dump()
         for index, event in enumerate(payload["trace"], start=1):
             yield _sse("step", {"index": index, **event})

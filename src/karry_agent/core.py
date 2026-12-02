@@ -6,6 +6,7 @@ import os
 import socket
 import time
 import logging
+import dataclasses
 import json
 import re
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ from .tools import ToolRegistry, build_default_registry
 from .privacy import private_system_instruction
 from .self_healing import SelfHealingEngine, healing_engine, redact
 from .core_memory import load_core_memory, core_memory_instruction
+from . import agent_loop
 from .config import compact_every, max_tool_steps
 from .light_llm import LightProvider
 from .url_analysis import normalize_urls_in_text, single_analysis_url
@@ -262,9 +264,11 @@ class AgentCore:
 
     def _config(
         self, private_mode: bool = False, final_only: bool = False,
-        max_output_tokens: int | None = None, timeout_ms: int | None = None,
+        max_output_tokens: int | None = None, timeout_ms: int | None = None, loop_mode: bool = False,
     ) -> types.GenerateContentConfig:
         declarations = [tool.declaration for tool in self.registry.tools.values()]
+        if loop_mode:
+            declarations.append(agent_loop.PLAN_DECLARATION)
         memory = getattr(self, "core_memory", None) or load_core_memory()
         instruction = SYSTEM_INSTRUCTION
         if secret_runtime.is_active():
@@ -272,6 +276,7 @@ class AgentCore:
         return types.GenerateContentConfig(
             system_instruction=instruction + "\n" + core_memory_instruction(memory)
                 + ("\n" + private_system_instruction() if private_mode else "")
+                + ("\n" + agent_loop.LOOP_INSTRUCTION if loop_mode and not final_only else "")
                 + ("\n" + synced if (synced := _SYNCED_CONTEXT.get()) and not secret_runtime.is_active() else ""),
             temperature=0.2,
             tools=[] if final_only or secret_runtime.is_active() else [types.Tool(function_declarations=declarations)],
@@ -609,7 +614,8 @@ class AgentCore:
         return decision
 
     def _execute_calls(self, step: int, calls: list[tuple[str, dict[str, Any], Any]], trace: list[ExecutionEvent],
-                       metrics: AgentMetrics) -> tuple[list[Any], dict[str, Any] | None, int]:
+                       metrics: AgentMetrics, loop: agent_loop.LoopState | None = None,
+                       ) -> tuple[list[Any], dict[str, Any] | None, int]:
         function_parts: list[Any] = []
         waiting: dict[str, Any] | None = None
         executed = 0
@@ -621,7 +627,11 @@ class AgentCore:
             started = time.perf_counter()
             if waiting is not None:
                 result = {"status": "not_executed", "message": "ユーザー操作待ちのため未実行です。"}
+            elif loop is not None and name == agent_loop.PLAN_TOOL:
+                result = loop.update_plan(args)
             else:
+                if loop is not None:
+                    loop.progress(step, f"ステップ {step}/{loop.limits.max_steps}: {name} を実行中…", action=name)
                 executed += 1
                 metrics.tool_calls += 1
                 result = self.registry.execute(name, args)
@@ -631,6 +641,8 @@ class AgentCore:
                 if result.get("status") == "needs_user_action":
                     waiting = result
             trace.append(ExecutionEvent(step, name, args, result, (time.perf_counter() - started) * 1000))
+            if loop is not None:
+                loop.problems += agent_loop.verify_call(name, args, result)
             function_parts.append(types.Part(function_response=types.FunctionResponse(
                 name=name, id=call_id, response={"result": result})))
         return function_parts, waiting, executed
@@ -665,19 +677,28 @@ class AgentCore:
         pair_steps: list[int] = []
         gemini_stale = False
         light = None if private_mode or images or secret_runtime.is_active() else self.light_provider
+        limits = agent_loop.LoopLimits.from_env()
+        loop = agent_loop.LoopState(dataclasses.replace(limits, max_steps=min(self.max_steps, limits.max_steps)))
+        last_text = ""
+        done_steps = 0
 
         def digest_content(events: list[ExecutionEvent], note: str = "") -> Any:
             extra = "\n\n".join(x for x in (state_digest(events), note) if x)
             return types.Content(role="user", parts=[*prompt_parts, *([types.Part.from_text(text=extra)] if extra else [])])
 
-        for step in range(1, self.max_steps + 1):
+        for step in range(1, loop.limits.max_steps + 2):
+            if loop.check(step):
+                break
+            done_steps = step
             final_only = False
             if light is not None and trace and trace[-1].step == step - 1:
                 decision = self._light_decide(light, request, trace, metrics)
                 if decision is not None and decision.calls:
-                    _, waiting, executed = self._execute_calls(step, [(n, a, None) for n, a in decision.calls], trace, metrics)
+                    _, waiting, executed = self._execute_calls(step, [(n, a, None) for n, a in decision.calls], trace, metrics, loop)
                     tool_calls += executed
                     gemini_stale = True
+                    if loop.record(loop.take_problems()):
+                        break
                     if waiting is not None:
                         metrics.elapsed_ms = (time.perf_counter() - started_at) * 1000
                         return AgentResult(self._waiting_text(waiting), step, tool_calls, trace, metrics, status="needs_user_action")
@@ -694,8 +715,11 @@ class AgentCore:
                 contents = [digest_content([e for e in trace if e.step < tail[0]]), *contents[-2 * KEEP_RECENT_STEPS:]]
                 pair_steps = tail
                 metrics.compactions += 1
+            loop.progress(step, f"ステップ {step}/{loop.limits.max_steps}: 次の作業を判断しています…")
             try:
-                response = self._generate_content_with_retry(contents, metrics, private_mode, final_only=final_only)
+                response = self._generate_content_with_retry(
+                    contents, metrics, private_mode, final_only=final_only, loop_mode=True,
+                    timeout_ms=int(max(10.0, loop.remaining()) * 1000))
             except _RETRYABLE_ERRORS as exc:
                 metrics.elapsed_ms = (time.perf_counter() - started_at) * 1000
                 logger.warning("Gemini API failed after retries: %s", type(exc).__name__)
@@ -716,12 +740,30 @@ class AgentCore:
             calls = [part.function_call for part in parts if getattr(part, "function_call", None)]
             if not calls:
                 text = "".join(part.text for part in parts if getattr(part, "text", None) and not getattr(part, "thought", False)).strip()
+                last_text = text
+                problems = [] if final_only else agent_loop.verify_answer(text)
+                unfinished = [] if final_only or loop.nudged else loop.unfinished()
+                if problems and loop.record(problems):
+                    break
+                if problems or unfinished:
+                    loop.nudged = loop.nudged or bool(unfinished)
+                    feedback = problems + (["未完了の手順があります: " + "、".join(unfinished)] if unfinished else [])
+                    loop.progress(step, "検証で不備が見つかったので修正します…", problems=feedback)
+                    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=loop.feedback(feedback))]))
+                    continue
                 metrics.elapsed_ms = (time.perf_counter() - started_at) * 1000
-                return AgentResult(text or "回答を生成できませんでした。", step, tool_calls, trace, metrics)
+                loop.progress(step, "完了しました。", done=True)
+                return AgentResult((text or "回答を生成できませんでした。") + loop.completion_note(), step, tool_calls, trace, metrics)
 
             function_parts, waiting, executed = self._execute_calls(
-                step, [(call.name, dict(call.args or {}), getattr(call, "id", None)) for call in calls], trace, metrics)
+                step, [(call.name, dict(call.args or {}), getattr(call, "id", None)) for call in calls], trace, metrics, loop)
             tool_calls += executed
+            problems = loop.take_problems()
+            if loop.record(problems):
+                break
+            if problems:
+                loop.progress(step, "結果に不備があったので原因を調べて修正します…", problems=problems)
+                function_parts.append(types.Part.from_text(text=loop.feedback(problems)))
             # Gemini GenerateContent API では FunctionResponse を user role の
             # Content として返す（tool role は Live API 用の形式）。
             contents.append(types.Content(role="user", parts=function_parts))
@@ -731,14 +773,11 @@ class AgentCore:
                 return AgentResult(self._waiting_text(waiting), step, tool_calls, trace, metrics, status="needs_user_action")
 
         metrics.elapsed_ms = (time.perf_counter() - started_at) * 1000
-        return AgentResult(
-            f"ツール実行が上限（{self.max_steps} ステップ）に達しました。途中結果を確認してください。",
-            self.max_steps,
-            tool_calls,
-            trace,
-            metrics,
-            status="limit_reached",
-        )
+        loop.stop("max_steps", f"{loop.limits.max_steps} ステップ")
+        succeeded = list(dict.fromkeys(e.action for e in trace if e.action != agent_loop.PLAN_TOOL
+                                       and not agent_loop.verify_call(e.action, e.arguments, e.observation)))
+        loop.progress(done_steps, "安全装置で停止しました。", stopped=loop.stop_reason)
+        return AgentResult(loop.stop_report(succeeded, last_text), done_steps, tool_calls, trace, metrics, status="limit_reached")
 
 
 def run_agent_core(prompt: str, max_retries: int = 3) -> str:

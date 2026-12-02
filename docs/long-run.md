@@ -6,6 +6,22 @@
 | --- | --- | --- | --- |
 | `KARRY_MAX_TOOL_STEPS` | 100 | 1–200 | Upper bound of the ReAct loop. Always bounded. |
 | `KARRY_COMPACT_EVERY` | 4 | 0–200 | Tool steps between state compactions (`0` disables). |
+| `KARRY_LOOP_MAX_STEPS` | 10 | 1–200 | Per-task step cap of the Plan→Execute→Verify→Fix loop (the effective cap is the smaller of this and `KARRY_MAX_TOOL_STEPS`). |
+| `KARRY_LOOP_MAX_FAILURES` | 2 | 1–10 | Stop after this many consecutive failed steps or the same error repeating. |
+| `KARRY_LOOP_TIMEOUT_SECONDS` | 300 | 10–3600 | Wall-clock budget for one task. |
+
+## Plan → Execute → Verify → Fix (`agent_loop.py`)
+
+- **Plan**: for multi-step tasks the model first calls the built-in `update_plan` tool with the goal (completion
+  condition) and steps, and marks steps `done` as it goes. Simple questions skip it.
+- **Verify**: every tool result is checked (`status=error`, non-zero exit code, truncated HTML, Python syntax
+  errors, invalid JSON in written files) and so are code blocks in the final answer. A final answer with plan steps
+  still open is sent back once.
+- **Fix**: problems are returned to the model with the observation (`[自動検証] …`) so it fixes and retries instead of
+  answering the user.
+- **Stops**: step cap, consecutive failures, timeout. The answer then lists what finished, where it stopped and what
+  to do next (`status=limit_reached`).
+- **Progress**: each step emits a `progress` SSE event while the task runs (not in secret mode) and is logged.
 
 ## State compaction
 
