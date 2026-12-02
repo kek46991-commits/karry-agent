@@ -4,6 +4,7 @@ Video generation, the media DB API, Optimus self-evolution, the self-correction 
 experimental. They stay off (404, hidden from the UI and /docs) unless the
 deployment sets ``KARRY_EXPERIMENTAL_FEATURES=1``, e.g. on a sandbox service.
 The novel-to-webtoon pipeline can be published on its own with ``KARRY_WEBTOON=1``.
+Video (chat generation, ``/api/video*``) is switched off even then unless ``KARRY_VIDEO=1`` is also set.
 """
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ import os
 from starlette.responses import JSONResponse
 
 WEBTOON_PREFIX = "/api/webtoon"
-EXPERIMENTAL_PREFIXES = ("/api/video", "/api/media", "/api/optimus", "/api/agent/self-correction", "/api/autonomy", "/monitor", "/companion", "/device-sw.js", WEBTOON_PREFIX)
+VIDEO_PREFIX = "/api/video"
+EXPERIMENTAL_PREFIXES = (VIDEO_PREFIX, "/api/media", "/api/optimus", "/api/agent/self-correction", "/api/autonomy", "/monitor", "/companion", "/device-sw.js", WEBTOON_PREFIX)
 
 
 def _flag(name: str) -> bool:
@@ -27,6 +29,10 @@ def experimental_enabled() -> bool:
     return _flag("KARRY_EXPERIMENTAL_FEATURES")
 
 
+def video_enabled() -> bool:
+    return experimental_enabled() and _flag("KARRY_VIDEO")
+
+
 def webtoon_enabled() -> bool:
     return experimental_enabled() or _flag("KARRY_WEBTOON")
 
@@ -36,13 +42,15 @@ def is_experimental_path(path: str) -> bool:
 
 
 def path_enabled(path: str) -> bool:
+    if _under(path, VIDEO_PREFIX):
+        return video_enabled()
     if not is_experimental_path(path) or experimental_enabled():
         return True
     return _under(path, WEBTOON_PREFIX) and webtoon_enabled()
 
 
 def public_features() -> dict[str, bool]:
-    return {"experimental": experimental_enabled(), "webtoon": webtoon_enabled()}
+    return {"experimental": experimental_enabled(), "webtoon": webtoon_enabled(), "video": video_enabled()}
 
 
 class ExperimentalFeatureGate:

@@ -819,7 +819,7 @@
     };
     card.append(save);
   }
-  async function loadFeatures(){let features=null;try{const response=await fetch('/api/features',{cache:'no-store'});features=response&&response.ok?await response.json():null;}catch(_){}const doc=globalThis.document;const hint=doc?.getElementById('videoChatHint');if(hint)hint.hidden=features?.experimental!==true;const options=doc?.getElementById('videoChatOptions');if(options)options.hidden=features?.experimental!==true;const webtoon=doc?.getElementById('webtoonChatHint');if(webtoon)webtoon.hidden=features?.webtoon!==true;}
+  async function loadFeatures(){let features=null;try{const response=await fetch('/api/features',{cache:'no-store'});features=response&&response.ok?await response.json():null;}catch(_){}const doc=globalThis.document;const hint=doc?.getElementById('videoChatHint');if(hint)hint.hidden=features?.video!==true;const options=doc?.getElementById('videoChatOptions');if(options)options.hidden=features?.video!==true;const webtoon=doc?.getElementById('webtoonChatHint');if(webtoon)webtoon.hidden=features?.webtoon!==true;}
   loadFeatures();
   $('videoProjectsPanel')?.addEventListener('toggle',loadVideoProjects);
   const VIDEO_EDIT={jobs:[],timer:null,uploading:false,editors:new Map()};
