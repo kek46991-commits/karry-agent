@@ -963,7 +963,7 @@ def _execute(request: RunRequest, agent: AgentCore, *, task_mode: bool = False) 
 
 
 def _chat_video_request(prompt: str) -> bool:
-    return feature_flags.experimental_enabled() and chat_video.is_video_request(prompt)
+    return feature_flags.video_enabled() and chat_video.is_video_request(prompt)
 
 
 def _chat_webtoon_request(prompt: str) -> bool:
@@ -2047,7 +2047,7 @@ def deploy_evolution(pr_number: Annotated[int, Path_(ge=1)], request: EvolutionD
 
 def _public_openapi() -> dict[str, Any]:
     schema = FastAPI.openapi(app)
-    if feature_flags.experimental_enabled():
+    if feature_flags.experimental_enabled() and feature_flags.video_enabled():
         return schema
     filtered = dict(schema)
     filtered["paths"] = {path: ops for path, ops in schema.get("paths", {}).items() if feature_flags.path_enabled(path)}

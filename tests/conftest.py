@@ -9,3 +9,4 @@ def explicit_test_storage_mode(monkeypatch):
     monkeypatch.setenv('KARRY_VIDEO_PROJECTS_ENABLED', '0')
     # Experimental routes are tested as if a sandbox enabled them; test_portfolio_mode covers the default.
     monkeypatch.setenv('KARRY_EXPERIMENTAL_FEATURES', '1')
+    monkeypatch.setenv('KARRY_VIDEO', '1')

@@ -37,7 +37,7 @@ function setup(options={}){
     }
     if(options.saved)window.localStorage.setItem('karry-session',options.saved);
     window.fetch=async(url,request={})=>{
-      if(url==='/api/features'){featureCalls.push(url);return json({experimental:options.experimental===true,webtoon:options.webtoon===true||options.experimental===true});}
+      if(url==='/api/features'){featureCalls.push(url);return json({experimental:options.experimental===true,webtoon:options.webtoon===true||options.experimental===true,video:options.video??options.experimental===true});}
       calls.push({url,request});
       if(options.fetch){const result=await options.fetch(url,request);if(result)return result;}
       const body=request.body?JSON.parse(request.body):{};
@@ -661,6 +661,13 @@ test('video creation has no standalone form: the chat composer is the only entry
 test('portfolio mode hides the chat video hint unless the server enables experimental features',async()=>{
   const core=setup();await new Promise(r=>setTimeout(r,5));assert.equal(core.featureCalls.length,1);assert.equal(core.doc.getElementById('videoChatHint').hidden,true);assert.equal(core.calls.length,0);core.dom.window.close();
   const sandbox=setup({experimental:true});await new Promise(r=>setTimeout(r,5));assert.equal(sandbox.doc.getElementById('videoChatHint').hidden,false);sandbox.dom.window.close();
+});
+
+test('video switched off hides every video entry point even with experimental features on',async()=>{
+  const s=setup({experimental:true,video:false});await new Promise(r=>setTimeout(r,5));const $=id=>s.doc.getElementById(id);
+  assert.equal($('videoChatHint').hidden,true);assert.equal($('videoChatOptions').hidden,true);
+  assert.ok($('videoChatOptions').contains($('videoProjectsPanel'))&&$('videoChatOptions').contains($('videoEditPanel')));
+  assert.equal($('webtoonChatHint').hidden,false);s.dom.window.close();
 });
 
 test('chat reply with a video job ID polls the job and plays the private MP4 inline',async()=>{

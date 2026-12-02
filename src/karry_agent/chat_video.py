@@ -1,6 +1,6 @@
 """Chat-native video generation: a plain chat request such as 「海辺の動画を作って」 starts autopilot.
 
-Experimental: only active when ``KARRY_EXPERIMENTAL_FEATURES=1`` (see feature_flags).
+Experimental: only active when ``KARRY_EXPERIMENTAL_FEATURES=1`` and ``KARRY_VIDEO=1`` (see feature_flags).
 """
 from __future__ import annotations
 
