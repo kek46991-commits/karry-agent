@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `KARRY_MAX_TOOL_STEPS` | 100 | 1–200 | Upper bound of the ReAct loop. Always bounded. |
 | `KARRY_COMPACT_EVERY` | 4 | 0–200 | Tool steps between state compactions (`0` disables). |
-| `KARRY_LOOP_MAX_STEPS` | 10 | 1–200 | Per-task step cap of the Plan→Execute→Verify→Fix loop (the effective cap is the smaller of this and `KARRY_MAX_TOOL_STEPS`). |
+| `KARRY_LOOP_MAX_STEPS` | 100 | 1–200 | Per-task step cap of the Plan→Execute→Verify→Fix loop (the effective cap is the smaller of this and `KARRY_MAX_TOOL_STEPS`). |
 | `KARRY_LOOP_MAX_FAILURES` | 2 | 1–10 | Stop after this many consecutive failed steps or the same error repeating. |
 | `KARRY_LOOP_TIMEOUT_SECONDS` | 300 | 10–3600 | Wall-clock budget for one task. |
 

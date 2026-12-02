@@ -50,13 +50,13 @@ def _env_int(name: str, default: int, low: int, high: int) -> int:
 
 @dataclass(frozen=True)
 class LoopLimits:
-    max_steps: int = 10
+    max_steps: int = 100
     max_consecutive_failures: int = 2
     timeout_seconds: float = 300.0
 
     @classmethod
     def from_env(cls) -> LoopLimits:
-        return cls(_env_int("KARRY_LOOP_MAX_STEPS", 10, 1, 200),
+        return cls(_env_int("KARRY_LOOP_MAX_STEPS", 100, 1, 200),
                    _env_int("KARRY_LOOP_MAX_FAILURES", 2, 1, 10),
                    float(_env_int("KARRY_LOOP_TIMEOUT_SECONDS", 300, 10, 3600)))
 

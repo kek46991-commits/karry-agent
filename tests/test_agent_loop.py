@@ -64,7 +64,7 @@ def test_plan_execute_complete_reports_progress_and_goal():
     assert result.text.startswith("成果物です") and "完了条件「ファイルを作る」" in result.text
     assert result.tool_calls == 1
     messages = [e["message"] for e in events]
-    assert "ステップ 1/10: work を実行中…" in messages and messages[-1] == "完了しました。"
+    assert "ステップ 1/100: work を実行中…" in messages and messages[-1] == "完了しました。"
 
 
 def test_failed_step_gets_feedback_and_retry_succeeds():
@@ -89,7 +89,7 @@ def test_two_consecutive_failures_stop_with_report():
 
 
 def test_max_ten_steps(monkeypatch):
-    monkeypatch.delenv("KARRY_LOOP_MAX_STEPS", raising=False)
+    monkeypatch.setenv("KARRY_LOOP_MAX_STEPS", "10")
     core, models = agent([response(part_call("work", {"value": "x"}))])
     result = core.run("終わらない")
     assert result.status == "limit_reached" and result.steps == 10 and len(models.calls) == 10
@@ -149,6 +149,8 @@ def test_limits_from_env(monkeypatch):
     monkeypatch.setenv("KARRY_LOOP_MAX_STEPS", "999")
     monkeypatch.setenv("KARRY_LOOP_TIMEOUT_SECONDS", "bad")
     assert LoopLimits.from_env() == LoopLimits(200, 2, 300.0)
+    monkeypatch.delenv("KARRY_LOOP_MAX_STEPS")
+    assert LoopLimits.from_env().max_steps == 100
 
 
 class ProgressAgent:
