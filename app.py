@@ -40,8 +40,6 @@ from karry_agent.agent_core import dispatch_tool
 from karry_agent.self_healing import healing_engine, redact
 from karry_agent.repair_pipeline import configure_repair_pipeline
 from karry_agent import self_correction
-from karry_agent import shop_store
-from karry_agent import metaverse_assets
 from karry_agent import instant_website
 from karry_agent import website_artifacts
 from karry_agent import website_storage
@@ -54,8 +52,8 @@ from karry_agent import optimus_core
 from karry_agent import resource_errors
 from karry_agent import knowledge_engine
 from karry_agent import knowledge_sync_api
-from karry_agent import chat_product, video_suite_api, video_projects
-from karry_agent import feature_flags, chat_video, chat_webtoon
+from karry_agent import video_suite_api, video_projects
+from karry_agent import feature_flags, chat_video
 from karry_agent.auth_token import configured_token, owner_credential_ok
 from karry_agent import user_login
 from karry_agent.secret_masking import mask_secrets, mask_text
@@ -350,7 +348,6 @@ class RunRequest(SecretRequest):
     image_ids: list[ImageId] | None = Field(default=None, max_length=image_attachments.MAX_PENDING)
     video_talking: bool = Field(default=False, description="チャット動画で写真の人物を SadTalker で喋らせる")
     video_seconds: int | None = Field(default=None, ge=3, le=120, description="チャット動画の長さ（秒）。未指定は脚本に合わせる")
-    product_draft: bool = Field(default=False, description="添付写真を Gemini で整えて商品登録（SAFE ならショップに自動掲載）")
 
 
 class AgentTaskRequest(SecretRequest):
@@ -380,7 +377,6 @@ class MessageRequest(SecretRequest):
     image_ids: list[ImageId] | None = Field(default=None, max_length=image_attachments.MAX_PENDING)
     video_talking: bool = False
     video_seconds: int | None = Field(default=None, ge=3, le=120)
-    product_draft: bool = False
 
     @field_validator("prompt")
     @classmethod
@@ -966,15 +962,6 @@ def _chat_video_request(prompt: str) -> bool:
     return feature_flags.video_enabled() and chat_video.is_video_request(prompt)
 
 
-def _chat_webtoon_request(prompt: str) -> bool:
-    return feature_flags.webtoon_enabled() and chat_webtoon.is_webtoon_request(prompt)
-
-
-def _chat_product_request(request: RunRequest | MessageRequest, has_images: bool) -> bool:
-    # The UI switch is authoritative: photos without it never become product drafts.
-    return bool(request.product_draft)
-
-
 def _execute_locked(request: RunRequest, agent: AgentCore | None, images: list[dict] | None = None) -> RunResponse:
     run_id = _new_run()
     if not request.session_id:
@@ -989,23 +976,11 @@ def _execute_locked(request: RunRequest, agent: AgentCore | None, images: list[d
         if images and _calendar_confirmation(request.prompt) and session_id in _PENDING_CALENDAR:
             raise ValueError("予定確認時は画像の添付を外してください。")
         result = _pending_calendar_result(session_id, request.prompt)
-        if result is None and not private_mode and _chat_webtoon_request(request.prompt):
-            result = chat_webtoon.run(_WEBTOON_ROUTER.start_job, request.prompt)
-        if result is None and not private_mode and _chat_product_request(request, bool(images)):
-            result = chat_product.run(_ALIBABA_ROUTER.create_draft, request.prompt, images,
-                                      publish=_ALIBABA_ROUTER.publish_draft if chat_product.auto_publish_enabled() else None)
         if result is None and not private_mode and _chat_video_request(request.prompt):
             result = chat_video.run(_VIDEO_ROUTER.start_autopilot, session_id, request.prompt, images, request.request_id,
                                     talking=request.video_talking, duration_seconds=request.video_seconds)
         if result is None:
             current_prompt = request.prompt
-            if images and not private_mode and metaverse_assets.is_site_request(request.prompt):
-                try:
-                    assets = metaverse_assets.asset_prompt(metaverse_assets.publish_attachment_images(images))
-                except Exception as exc:
-                    healing_engine.analyze_and_heal(exc, {'source': 'chat_asset_publish'})
-                    assets = "\n\n[添付画像の公開URL化に失敗しました。画像URLは捏造せず、その旨を回答に含めてください。]"
-                prompt, current_prompt = prompt + assets, current_prompt + assets
             if agent is None:
                 agent = app.dependency_overrides.get(get_agent, get_agent)()
             result = _run_agent(agent, prompt, private_mode, current_prompt=current_prompt, images=images)
@@ -1427,22 +1402,6 @@ from karry_agent import video_edit_api
 
 app.include_router(video_edit_api.build_router(require_tool_auth))
 
-from karry_agent.webtoon import api as webtoon_api  # noqa: E402
-
-_WEBTOON_ROUTER = webtoon_api.build_router(require_tool_auth)
-app.include_router(_WEBTOON_ROUTER)
-
-from karry_agent import alibaba_api  # noqa: E402
-
-_ALIBABA_ROUTER = alibaba_api.build_router(require_tool_auth)
-app.include_router(_ALIBABA_ROUTER)
-
-from karry_agent import shop_api  # noqa: E402
-
-_SHOP_PUBLIC, _SHOP_OWNER = shop_api.build_routers(require_tool_auth)
-app.include_router(_SHOP_PUBLIC)
-app.include_router(_SHOP_OWNER)
-
 from karry_agent.autonomy import AutonomousRunner, JsonRunStore, MemoryRunStore, MonitorGate, Subtask  # noqa: E402
 from karry_agent.autonomy.devices import DeviceRegistry  # noqa: E402
 from karry_agent.autonomy import api as autonomy_api  # noqa: E402
@@ -1470,8 +1429,6 @@ def _autonomy_agent_handler(task: Subtask, context: dict[str, Any]) -> str:
 
 
 def _autonomy_routed(prompt: str) -> str:
-    if _chat_webtoon_request(prompt):
-        return "webtoon"
     return "video" if _chat_video_request(prompt) else ""
 
 
@@ -1583,21 +1540,6 @@ def admin_me():
 def admin_page():
     return FileResponse(STATIC_DIR / "admin.html", headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex",
                                                             "Referrer-Policy": "no-referrer"})
-
-
-@app.get("/shop", include_in_schema=False)
-def shop_page():
-    return FileResponse(STATIC_DIR / "shop.html", headers={"Cache-Control": "no-store"})
-
-
-@app.get("/products/{product_id}", include_in_schema=False)
-def shop_product_page(product_id: str):
-    """Shareable product URL: the shop page opens this listing's detail from the catalog (404 when not on sale)."""
-    item = shop_store.published_product(shop_store.ShopStore(), product_id)
-    page = (STATIC_DIR / "shop.html").read_text(encoding="utf-8")
-    if item:
-        page = page.replace("<title>KERRY ショップ</title>", f"<title>{html.escape(item['title'])}｜KERRY ショップ</title>", 1)
-    return HTMLResponse(page, status_code=200 if item else 404, headers={"Cache-Control": "no-store"})
 
 
 def _media_json(value: Any, status_code: int = 200):
@@ -1748,14 +1690,12 @@ def task_chat(request: MessageRequest):
         with _STATE_LOCK:
             if request.session_id not in _SESSIONS:
                 raise HTTPException(status_code=404, detail="Session not found")
-    # Do not initialize the model for list/create/detail/unknown-session requests or chat video/webtoon requests.
+    # Do not initialize the model for list/create/detail/unknown-session requests or chat video requests.
     agent_factory = app.dependency_overrides.get(get_agent, get_agent)
-    skip_model = (_chat_webtoon_request(request.prompt) or _chat_video_request(request.prompt)
-                  or _chat_product_request(request, bool(request.image_ids)))
+    skip_model = _chat_video_request(request.prompt)
     agent = None if skip_model else agent_factory()
     run_request = RunRequest(prompt=request.prompt, session_id=request.session_id, stream=request.stream, request_id=request.request_id,
-                             image_ids=request.image_ids, video_talking=request.video_talking, video_seconds=request.video_seconds,
-                             product_draft=request.product_draft)
+                             image_ids=request.image_ids, video_talking=request.video_talking, video_seconds=request.video_seconds)
     if request.stream:
         return StreamingResponse(_stream_chat(run_request, agent, task_mode=True), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
     return JSONResponse(_execute(run_request, agent, task_mode=True), headers={"Cache-Control": "no-store"})

@@ -257,3 +257,36 @@ def test_prepare_error_reason_is_shown_without_urls():
 
     assert result.status == "failed"
     assert result.text == "HTMLの準備に失敗しました（HTML容量は512 KiB以内にしてください。）。公開されていません。"
+
+
+@pytest.mark.parametrize("creation_prompt", ["このリサーチ結果をHTMLにして", "16:9のスライドを作って", "プレゼン資料を作成して"])
+def test_html_and_slide_requests_go_to_creation(creation_prompt):
+    assert _is_website_creation_request(creation_prompt)
+
+
+def _declared(config):
+    return [getattr(d, "name", None) or d.get("name") for tool in config.tools for d in tool.function_declarations or []]
+
+
+def test_general_requests_answer_in_text_without_the_html_tool():
+    registry, prepare = registry_with_prepare()
+    registry.register("web_search", "search", {"type": "object", "properties": {}}, Mock(return_value={"status": "ok"}))
+    client, generator = fake_client(model_response(function_part()), model_response(text_part("Markdownの回答")))
+    agent = AgentCore(client=client, registry=registry)
+
+    result = agent.run("日本の再生可能エネルギーについてリサーチしてまとめて")
+
+    assert result.text == "Markdownの回答" and prepare.call_count == 0
+    declared = _declared(generator.call_args_list[0].kwargs["config"])
+    assert "web_search" in declared and "deploy_instant_website" not in declared
+    assert result.trace[0].observation["status"] == "not_executed"
+
+
+def test_explicit_html_request_in_generic_loop_keeps_the_html_tool():
+    registry, prepare = registry_with_prepare()
+    client, generator = fake_client(model_response(text_part("了解")))
+    agent = AgentCore(client=client, registry=registry)
+
+    agent.run("https://example.com と https://example.org を比べてHTMLにして")
+
+    assert "deploy_instant_website" in _declared(generator.call_args_list[0].kwargs["config"])
