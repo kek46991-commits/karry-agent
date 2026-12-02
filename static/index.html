@@ -15,9 +15,10 @@
     .stop-speech{border:1px solid #c0566a;background:#3a1622;color:#ffd7de;border-radius:999px;padding:4px 12px;font:inherit;cursor:pointer}.voice-hint{color:#f2c46d;font-size:12px}
     form{border-top:1px solid var(--line);padding:15px;display:flex;gap:10px;align-items:stretch}textarea{flex:1;resize:vertical;min-height:52px;max-height:220px;border:1px solid #344766;border-radius:11px;padding:12px;background:#0c1426;color:var(--text);font:inherit}input[type="text"],input[type="password"]{padding:10px;background:#0c1426;color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}button{border:0;border-radius:11px;padding:0 18px;background:var(--accent);color:#071326;font-weight:800;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,a:focus-visible{outline:2px solid #9ec9ff;outline-offset:3px}.icon-button{min-width:42px;padding:0 10px;background:#263c61;color:var(--text);font-size:18px}.icon-button.active{background:#a34b67}.voice-options{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;padding:0 15px 12px}.voice-options input{accent-color:var(--accent)}.speech-settings{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}.speech-settings select{max-width:190px;background:#0c1426;color:var(--text);border:1px solid #344766;border-radius:8px;padding:3px 6px;font:inherit}.speech-settings input[type=range]{width:90px}
     aside{padding:18px}.metric{display:flex;justify-content:space-between;border-bottom:1px solid #202d47;padding:9px 0;color:var(--muted)}.metric strong{color:var(--text);font-variant-numeric:tabular-nums}.trace{margin-top:22px}.trace-list{max-height:280px;overflow:auto}.event{border-left:2px solid var(--accent);padding:8px 10px;margin:9px 0;background:#0d1629;border-radius:0 8px 8px 0;font-size:12px}.event .kind{color:var(--accent);font-weight:800}.loop-progress{margin-top:8px;font-size:12px;color:var(--muted)}.event pre{margin:4px 0 0;white-space:pre-wrap;color:#bdc9df;overflow-wrap:anywhere}.session{color:var(--muted);font-size:11px;word-break:break-all;margin-top:12px}.hint{color:var(--muted);font-size:12px;margin-top:14px}a{color:#8fc3ff}.auth{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}.auth input{width:min(100%,360px)}.auth button{padding:10px 16px}.auth label{width:100%}[hidden]{display:none!important}
-    .product-draft-toggle{display:block!important;border:0!important;padding:8px 0 0!important;color:inherit!important}.chat-product img{width:120px;height:120px;object-fit:cover;border-radius:8px;margin:6px 6px 0 0}.attachments{padding:12px 15px 0;border-top:1px solid var(--line)}.attachments label{display:inline-block;padding:6px 12px;border:1px solid #4378c7;border-radius:8px;color:#a5cdff;cursor:pointer}.attachments input{max-width:230px;font-size:12px}.image-previews{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.image-card{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:8px;font-size:11px;max-width:100%;overflow-wrap:anywhere}.image-card img{width:64px;height:64px;object-fit:contain;background:#0b1020;border-radius:5px}.image-card button{padding:4px 8px}.history-image{display:block;max-width:100%;max-height:240px;object-fit:contain;margin:8px 0}.image-link{padding:4px 8px;margin-top:8px;font-size:11px}
+    .attachments{padding:12px 15px 0;border-top:1px solid var(--line)}.attachments label{display:inline-block;padding:6px 12px;border:1px solid #4378c7;border-radius:8px;color:#a5cdff;cursor:pointer}.attachments input{max-width:230px;font-size:12px}.image-previews{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.image-card{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:8px;font-size:11px;max-width:100%;overflow-wrap:anywhere}.image-card img{width:64px;height:64px;object-fit:contain;background:#0b1020;border-radius:5px}.image-card button{padding:4px 8px}.history-image{display:block;max-width:100%;max-height:240px;object-fit:contain;margin:8px 0}.image-link{padding:4px 8px;margin-top:8px;font-size:11px}
     @media(max-width:1100px){.grid{grid-template-columns:220px minmax(0,1fr)}aside{grid-column:1/-1}.trace-list{max-height:180px}}
     @media(max-width:700px){.grid{grid-template-columns:1fr}.chat{min-height:560px}.task-list{max-height:170px}aside{grid-column:auto}header{align-items:flex-start;flex-direction:column}.shell{padding:18px 12px 32px}form{gap:7px;padding:12px}button{padding:0 12px}}
+    .site-preview{position:relative;width:100%;max-width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid #344766;border-radius:10px;background:white;margin:12px 0;--preview-scale:1}.site-preview iframe{position:absolute;top:0;left:0;width:1280px;height:720px;border:0;background:white;transform:scale(var(--preview-scale));transform-origin:0 0}
   </style>
   <style>
     .auth{margin:0 0 18px;padding:16px 18px;gap:10px;background:#121a2d;border:1px solid var(--line);border-radius:14px}
@@ -33,7 +34,7 @@
     .task-heading-row{display:flex;justify-content:space-between;align-items:center;gap:10px}.task-heading-row h2{min-width:0;overflow-wrap:anywhere}
     .clear-history{flex:none;min-height:34px;padding:0 12px;background:#3a2232;border:1px solid #7a3d55;color:#ffd3df;font-size:13px;font-weight:700}
     .composer-tools{padding:12px 15px;border-top:1px solid var(--line);background:#172239;scroll-margin-top:16px}.secret-controls{margin:0;flex-wrap:wrap;font-size:14px}.secret-controls input{appearance:none;position:relative;width:44px;height:26px;margin:0;background:#536078;border-radius:20px;cursor:pointer;flex:none}.secret-controls input::after{content:'';position:absolute;width:20px;height:20px;left:3px;top:3px;background:white;border-radius:50%;transition:transform .15s}.secret-controls input:checked{background:#bd416a}.secret-controls input:checked::after{transform:translateX(18px)}.secret-controls input:disabled{cursor:not-allowed;opacity:.7}.mode-status{padding:1px 8px;border-radius:20px;background:#263451;font-size:12px}.feature-jump{font-size:12px;margin-top:7px}.voice-options{flex-wrap:wrap}#voiceStatus{flex-basis:100%;overflow-wrap:anywhere}.mic-help{padding:0 15px 14px;color:var(--muted);font-size:13px}.mic-help summary{cursor:pointer;color:#a5cdff;font-weight:700}.mic-help ol{padding-left:20px}.mic-help button{padding:7px 12px;margin-top:5px}.mic-help a{display:inline-block;margin:8px 0}.ui-version{font-size:11px;color:var(--muted)}
-    .video-suite{margin:0 15px 15px;border:1px solid var(--line);border-radius:12px;background:#10192c}.video-suite>summary{padding:10px 14px;cursor:pointer;font-weight:700;color:#a5cdff}.video-body{padding:0 14px 14px;display:grid;gap:9px}.video-body textarea{min-height:60px}.video-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.video-row input[type="number"]{width:72px;padding:6px;background:#0c1426;color:var(--text);border:1px solid var(--line);border-radius:8px}.video-row input[type="range"]{flex:1;min-width:140px}.video-jobs{display:grid;gap:8px}.video-job{border:1px solid #263451;border-radius:10px;padding:8px 10px;font-size:13px;background:#0d1629}.video-job button{min-height:30px;padding:0 10px;margin:4px 6px 0 0}.chat-video{display:grid;gap:6px;margin-top:8px}.video-player{width:100%;max-height:420px;background:#000;border-radius:10px}.video-player[data-aspect="9:16"]{max-width:260px;justify-self:center}.webtoon-strip{display:grid;gap:6px;justify-items:center}.webtoon-panel{width:100%;max-width:320px;border-radius:8px;background:#000}
+    .video-suite{margin:0 15px 15px;border:1px solid var(--line);border-radius:12px;background:#10192c}.video-suite>summary{padding:10px 14px;cursor:pointer;font-weight:700;color:#a5cdff}.video-body{padding:0 14px 14px;display:grid;gap:9px}.video-body textarea{min-height:60px}.video-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.video-row input[type="number"]{width:72px;padding:6px;background:#0c1426;color:var(--text);border:1px solid var(--line);border-radius:8px}.video-row input[type="range"]{flex:1;min-width:140px}.video-jobs{display:grid;gap:8px}.video-job{border:1px solid #263451;border-radius:10px;padding:8px 10px;font-size:13px;background:#0d1629}.video-job button{min-height:30px;padding:0 10px;margin:4px 6px 0 0}.chat-video{display:grid;gap:6px;margin-top:8px}.video-player{width:100%;max-height:420px;background:#000;border-radius:10px}.video-player[data-aspect="9:16"]{max-width:260px;justify-self:center}
     .video-projects-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px}.video-projects-heading h3{margin:0;font-size:14px}.video-projects{display:grid;gap:8px}.video-project{border:1px solid #263451;border-radius:10px;padding:8px 10px;font-size:13px;background:#0d1629}.video-project button{min-height:30px;padding:0 10px;margin:4px 6px 0 0}.video-project-title{font-weight:700;overflow-wrap:anywhere}.video-project-meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;color:var(--muted);font-size:12px}.video-project-duration{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:7px}.video-project-duration input{width:82px;padding:6px;background:#0c1426;color:var(--text);border:1px solid var(--line);border-radius:8px}
     .video-script{display:grid;gap:8px;border:1px solid #344766;border-radius:11px;padding:12px;background:#0d1629}.video-script h3{margin:0;font-size:15px}.video-script textarea{width:100%;min-height:100px}.video-script-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.video-script-row input{width:72px;padding:6px;background:#0c1426;color:var(--text);border:1px solid var(--line);border-radius:8px}.video-script-row button,.video-script button{min-height:34px;padding:0 12px}.video-scripts{display:grid;gap:8px}.video-script-card{border:1px solid #263451;border-radius:10px;padding:10px;background:#10192c;overflow-wrap:anywhere}.video-script-card h4{margin:0 0 4px;font-size:14px}.video-script-card details{margin-top:7px}.video-script-scene{border-left:2px solid #4378c7;padding:6px 9px;margin:7px 0;background:#0b1425}.video-script-scene p{margin:3px 0}.video-script-meta{color:var(--muted);font-size:12px}
     .video-edit{display:grid;gap:8px;margin-top:6px}.video-edit-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.video-edit-actions button,.video-edit button{padding:6px 10px}.video-edit-editor{display:grid;gap:6px;margin-top:8px}.video-edit-editor input[type=text]{width:100%;padding:5px 6px;background:#0c1426;color:var(--text);border:1px solid var(--line);border-radius:6px}.video-edit-segments{display:grid;gap:4px;max-height:60vh;overflow:auto;padding-right:4px}.video-edit-seg{display:grid;grid-template-columns:auto 4.5em 1fr;gap:4px 6px;align-items:center;padding:4px;border-bottom:1px solid #1b2640}.video-edit-seg[data-keep=false]{opacity:.45}.video-edit-seg .seg-telop{grid-column:2/4}.video-edit-seg time{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted,#9aa)}.video-edit video{width:100%;max-height:60vh;margin-top:6px;border-radius:8px}
@@ -58,13 +59,12 @@
         <div class="task-heading"><div class="task-heading-row"><h2 id="currentTask">タスクを選択してください</h2><button id="clearHistory" class="clear-history" type="button" title="このタスクの会話履歴を消去" aria-label="会話履歴をクリア" disabled>🗑 履歴をクリア</button></div><div class="latest" id="latestBox" hidden>最新の公開成果物：<a id="latestUrl" target="_blank" rel="noopener noreferrer">ページを開く</a></div></div>
         <div id="messages" class="messages" aria-live="polite"><div class="empty" id="empty">タスクごとに会話を分けて進められます。<br>Thought → Action → Observation は実行モニターに表示されます。</div></div>
         <div id="chatTools" class="composer-tools"><label class="secret-controls" for="secretToggle"><input id="secretToggle" type="checkbox" role="switch" aria-describedby="secretSetupHint secretNotice" disabled><span>🔒 シークレットモード</span><span id="secretModeStatus" class="mode-status">OFF・通常保存</span></label><p id="secretSetupHint" class="hint">上部でAPIトークンを接続し、タスクを選ぶと切り替えられます。</p><p id="secretNotice" class="secret-notice" role="status" aria-live="polite" hidden>シークレット：この会話は保存しません。画像添付・公開・書き込み機能は使えません。</p></div>
-        <div class="attachments"><label for="imageFile">画像を添付</label> <input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="画像を読み込ませる" multiple disabled><div id="imageStatus" class="hint" aria-live="polite">JPG / PNG / WEBP / GIF。入力4 MiB・次の送信は5枚まで（まとめて選べます）。画像は非公開です（サイト・メタバース作成の依頼では素材用の公開URLにします）。</div><div id="imagePreviews" class="image-previews"></div><label class="product-draft-toggle"><input id="productDraft" type="checkbox"> 🛍 商品として登録（原価を書いて SAFE なら自動掲載）</label><div id="productDraftHint" class="hint">オンで写真（最大5枚）とラクマート / 1688 の URL を送るだけで、Gemini が商品名・カテゴリーを付けて写真を整え、「原価 25元」のように原価を書くと、その原価で販売価格と粗利益を計算し、法的審査が SAFE ならショップに掲載します。原価を書かないときは掲載せず、下書きに保存します（管理画面で原価を入れてください）。</div><div id="manualModeHint" class="hint manual-mode" role="status" hidden>📝 手動入力モード: 次の送信は画像を使わず、文字だけで送ります。<button id="manualModeOff" type="button">画像解析に戻す</button></div></div>
+        <div class="attachments"><label for="imageFile">画像を添付</label> <input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" aria-label="画像を読み込ませる" multiple disabled><div id="imageStatus" class="hint" aria-live="polite">JPG / PNG / WEBP / GIF。入力4 MiB・次の送信は5枚まで（まとめて選べます）。画像は非公開です。</div><div id="imagePreviews" class="image-previews"></div><div id="manualModeHint" class="hint manual-mode" role="status" hidden>📝 手動入力モード: 次の送信は画像を使わず、文字だけで送ります。<button id="manualModeOff" type="button">画像解析に戻す</button></div></div>
         <form id="chatForm"><textarea id="prompt" maxlength="20000" placeholder="選択したタスクへの指示を入力…" required disabled></textarea><button id="mic" class="icon-button" type="button" title="音声入力" aria-label="音声入力" disabled>🎙</button><button id="send" type="submit" disabled>送信</button></form>
         <div class="voice-options"><input id="autoSpeak" type="checkbox"><label for="autoSpeak">返答を自動で読み上げる</label><span class="speech-settings" id="speechSettings"><label for="voiceSelect">声</label><select id="voiceSelect"><option value="">自動（男性の低い声を優先）</option></select><label for="speechRate">速さ</label><input id="speechRate" type="range" min="1" max="2" step="0.1" value="1.5"><span id="speechRateValue">1.5倍</span></span><button id="stopSpeech" class="stop-speech" type="button" hidden>⏹ 読み上げを止める</button><span id="voiceHint" class="voice-hint" hidden></span><span id="voiceStatus">音声機能を確認中…</span></div>
         <details id="micHelp" class="mic-help"><summary>マイクの許可方法・利用できない場合</summary><ol><li>APIトークンを接続してタスクを選び、マイクボタンを押します。許可確認が出たら「許可」を選んでください。</li><li>以前に拒否した場合は、ブラウザのURLバー付近のサイト設定から、このサイトの「マイク」を許可して再読み込みします。必要なら端末設定でもブラウザのマイク利用を許可してください。</li><li>アプリ内・埋め込み画面は音声機能が制限される場合があります。下のリンクを共有メニュー等から通常のブラウザで開いてください。音声認識が未対応の場合は手入力を利用できます。</li></ol><a id="openBrowser" href="https://karry-agent-1.onrender.com/?v=mic-secret-20261019" target="_blank" rel="noopener noreferrer">本番チャットを通常ブラウザで開く</a><br><button id="micRetry" type="button">許可を変更した後で再試行</button><p class="ui-version">UI: mic-secret-20261019</p></details>
         <p id="videoChatHint" class="hint chat-video-hint" hidden>🎬 「夕焼けの海辺を歩く少女の動画を作って」のようにチャットで頼むと、脚本・ナレーション・映像を自動で組み立てた動画をこのチャットに表示します（画像を添付するとその画像から作ります）。</p>
         <div id="videoChatOptions" class="video-chat-options" hidden><div class="video-chat-row"><label><input id="videoTalking" type="checkbox"> 🗣 人物を喋らせる（SadTalker）</label><label for="videoSeconds">動画の長さ</label><input id="videoSeconds" type="number" min="3" max="120" step="1" inputmode="numeric" placeholder="自動" aria-describedby="videoSecondsHint"><span>秒</span></div><p id="videoSecondsHint" class="hint">長さは 3〜120 秒（空欄なら脚本とナレーションに合わせます）。喋らせるときは顔が写った写真を添付してください。SadTalker が使えない・混雑しているときは、自動で「0円ローカル合成」（静止画＋ナレーション）に切り替えます。</p><details id="videoProjectsPanel"><summary>🎬 動画プロジェクト一覧</summary><div id="videoProjectList" class="video-projects"><p class="hint">まだ動画はありません。</p></div></details><details id="videoEditPanel"><summary>🎞 長い動画を編集（カット＋テロップ）</summary><div class="video-edit"><p class="hint">1時間のインタビューなどを指定した長さに自動でカットし、字幕と見出しテロップを入れます（動画は5 GBまで）。文字起こしと編集プランに20〜40分、書き出しに30〜60分ほどかかります。画面を閉じても処理は続きます。</p><div class="video-chat-row"><input id="videoEditFile" type="file" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" aria-label="編集する動画"><label for="videoEditMinutes">仕上がり</label><input id="videoEditMinutes" type="number" min="1" max="180" step="1" value="30" inputmode="numeric"><span>分</span><button id="videoEditStart" type="button">アップロードして編集</button></div><div id="videoEditStatus" class="hint" role="status" aria-live="polite"></div><div id="videoEditList" class="video-projects"></div></div></details></div>
-        <p id="webtoonChatHint" class="hint chat-video-hint" hidden>📖 1行目に「この小説をマンガにして」、2行目から小説の本文を貼って送ると、登場人物の見た目をそろえた縦読みマンガ（9:16）をこのチャットに表示します（「4コマで」のようにコマ数も指定できます）。</p>
       </div>
       <aside class="panel"><h2>実行モニター</h2><div class="metric"><span>ステップ</span><strong id="steps">—</strong></div><div class="metric"><span>ツール呼び出し</span><strong id="toolCalls">—</strong></div><div class="metric"><span>API 呼び出し</span><strong id="apiCalls">—</strong></div><div class="metric"><span>トークン</span><strong id="tokens">—</strong></div><div class="metric"><span>実行時間</span><strong id="elapsed">—</strong></div><div class="trace"><h2>実行トレース</h2><div id="trace" class="trace-list"><div class="hint">まだ実行されていません。</div></div></div><div class="session">Session: <span id="session">未選択</span></div><p class="hint">API ドキュメントは <a href="/docs" target="_blank" rel="noopener">/docs</a> で確認できます。</p></aside>
     </section>
@@ -254,7 +254,7 @@
   function addMessage(kind,text){
     $('empty')?.remove();const el=document.createElement('div');el.className=`message ${kind}`;
     el.innerHTML=`<span class="label">${kind==='user'?'あなた':'gimmy-agent'}</span>${escapeHtml(text)}`;
-    $('messages').appendChild(el);if(kind==='agent'){addSpeakButton(el,text);if(typeof attachChatVideo==='function')attachChatVideo(el,text);if(typeof attachChatWebtoon==='function')attachChatWebtoon(el,text);if(typeof attachChatProduct==='function')attachChatProduct(el,text);}$('messages').scrollTop=$('messages').scrollHeight;return el;
+    $('messages').appendChild(el);if(kind==='agent'){addSpeakButton(el,text);if(typeof attachChatVideo==='function')attachChatVideo(el,text);}$('messages').scrollTop=$('messages').scrollHeight;return el;
   }
   const SECRET_PATTERNS=[/\b(sk-(?:ant-|proj-)?)[A-Za-z0-9_-]{16,}/g,/\b(AIza)[0-9A-Za-z_-]{30,}/g,/\b(github_pat_)[A-Za-z0-9_]{20,}/g,/\b(gh[pousr]_)[A-Za-z0-9]{20,}/g,/\b(xox[abpr]-)[A-Za-z0-9-]{10,}/g,/\b(rnd_)[A-Za-z0-9]{16,}/g,/\b(r8_)[A-Za-z0-9]{16,}/g,/\b(AKIA)[0-9A-Z]{16}\b/g,/\b(ya29\.)[A-Za-z0-9_-]{20,}/g];
   function maskSecrets(text){let out=String(text);const token=ownerToken();if(token&&token.length>=8)out=out.split(token).join('[REDACTED]');for(const re of SECRET_PATTERNS)out=out.replace(re,(m,p)=>`${p}...${m.slice(-4)}`);return out.replace(/((?:postgres(?:ql)?|mysql|redis|rediss|mongodb(?:\+srv)?):\/\/)[^\s\/@:]+:[^\s\/@]+@/gi,'$1[REDACTED]@').replace(/(bearer\s+)[A-Za-z0-9._~+\/=-]{8,}/gi,'$1[REDACTED]');}
@@ -270,7 +270,7 @@
     $('secretToggle').checked=isSecret;$('secretNotice').hidden=!isSecret;$('latestBox').hidden=isSecret||!$('latestUrl').getAttribute('href');
     $('secretToggle').setAttribute('aria-checked',String(isSecret));$('secretModeStatus').textContent=isSecret?'ON・保存しない':'OFF・通常保存';$('secretSetupHint').hidden=connected&&!!sessionId;
     $('clearHistory').textContent=isSecret?'🗑 秘密の履歴を消去':'🗑 履歴をクリア';$('clearHistory').title=isSecret?'このタブだけの秘密会話を消去':'このタスクの会話履歴を消去';$('clearHistory').setAttribute('aria-label',isSecret?'秘密の会話履歴をクリア':'会話履歴をクリア');
-    $('imageStatus').textContent=isSecret?'シークレット会話では画像添付を使えません。テキストのみで会話します。':'JPG / PNG / WEBP / GIF。入力4 MiB・次の送信は5枚まで（まとめて選べます）。画像は非公開です（サイト・メタバース作成の依頼では素材用の公開URLにします）。';
+    $('imageStatus').textContent=isSecret?'シークレット会話では画像添付を使えません。テキストのみで会話します。':'JPG / PNG / WEBP / GIF。入力4 MiB・次の送信は5枚まで（まとめて選べます）。画像は非公開です。';
     $('imageFile').disabled=busy||currentSending()||!connected||!sessionId||isSecret||selectedImages.length>=MAX_IMAGES;
     for(const button of $('taskList').querySelectorAll('.task-delete'))button.disabled=busy||isSecret||inFlight.has(button.dataset.deleteId);
   }
@@ -332,7 +332,7 @@
   }
   function clearView(){if(typeof resetVideoSuite==='function')resetVideoSuite();
     selectedImages=[];imageUrls.clear();imageVersion++;$('imagePreviews').replaceChildren();$('imageFile').value='';$('prompt').required=true;
-    $('imageStatus').textContent='JPG / PNG / WEBP / GIF。入力4 MiB・次の送信は5枚まで（まとめて選べます）。画像は非公開です（サイト・メタバース作成の依頼では素材用の公開URLにします）。';
+    $('imageStatus').textContent='JPG / PNG / WEBP / GIF。入力4 MiB・次の送信は5枚まで（まとめて選べます）。画像は非公開です。';
     $('messages').replaceChildren();const empty=document.createElement('div');empty.id='empty';empty.className='empty';empty.textContent='このタスクへの指示を入力してください。';$('messages').appendChild(empty);
     $('trace').replaceChildren();metrics({});showLatest('');$('prompt').value='';
   }
@@ -488,12 +488,16 @@
       finally{setBusy(false);}
     };
   }
+  const PREVIEW_W=1280,PREVIEW_H=720;
   function inlineWebsitePreview(box,html){
     const frame=document.createElement('iframe');frame.title='作成したホームページの非公開プレビュー';frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';
-    frame.style.cssText='display:block;width:100%;height:420px;border:1px solid #344766;border-radius:10px;background:white;margin:12px 0';
+    const stage=document.createElement('div');stage.className='site-preview';frame.width=String(PREVIEW_W);frame.height=String(PREVIEW_H);stage.appendChild(frame);
     frame.srcdoc='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' https:; style-src \'unsafe-inline\' https:; img-src data: https:; font-src data: https:; connect-src \'none\'; frame-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'">'+html;
-    box.appendChild(frame);return frame;
+    box.appendChild(stage);fitPreview(stage);
+    if(typeof ResizeObserver==='function')new ResizeObserver(()=>fitPreview(stage)).observe(stage);else window.addEventListener('resize',()=>fitPreview(stage));
+    return frame;
   }
+  function fitPreview(stage){const width=stage.clientWidth||stage.getBoundingClientRect?.().width||PREVIEW_W;stage.style.setProperty('--preview-scale',String(width/PREVIEW_W));}
   function renderWebsiteArtifacts(artifacts){
     const owner=sessionId,version=viewVersion;
     for(const [index,meta] of artifacts.entries()){
@@ -536,7 +540,7 @@
   function recoveryConfig(){return {interval:4000,limit:180000,stall:150000,...(window.KARRY_RECOVERY||{})};}
   function enableManualInput(reason){
     manualInput=true;$('manualModeHint').hidden=false;
-    addMessage('agent',`📝 ${reason}。手動入力モードに切り替えました。画像の内容（商品名・価格・写っている文字など）を文字で入力して送ってください。次の送信では画像を使いません。`);
+    addMessage('agent',`📝 ${reason}。手動入力モードに切り替えました。画像の内容（写っている文字・数値など）を文字で入力して送ってください。次の送信では画像を使いません。`);
     if(!$('prompt').disabled)$('prompt').focus();
   }
   function disableManualInput(){manualInput=false;$('manualModeHint').hidden=true;}
@@ -555,39 +559,10 @@
     return null;
   }
   $('manualModeOff').addEventListener('click',disableManualInput);
-  $('productDraft').checked=readSetting('karry-product-draft')==='1';
-  $('productDraft').addEventListener('change',()=>{try{localStorage.setItem('karry-product-draft',$('productDraft').checked?'1':'0');}catch(_){}});
-  const CHAT_PRODUCT_RE=/商品下書きID: ([a-f0-9]{32})/,CHAT_LISTING_RE=/掲載商品ID: ([a-f0-9]{32})/,SHOP_IMAGE_RE=/^\/api\/shop\/images\/[a-f0-9]{32}\.jpg$/;
-  async function attachChatProduct(element,text){
-    const listed=CHAT_LISTING_RE.exec(String(text||''));if(listed&&sessionId&&!isSecret){attachChatListing(element,listed[1]);return;}
-    const match=CHAT_PRODUCT_RE.exec(String(text||''));if(!match||!sessionId||isSecret)return;
-    const owner=sessionId,card=document.createElement('div');card.className='chat-product';card.dataset.draftId=match[1];
-    const status=document.createElement('div');status.className='hint chat-product-status';status.textContent='🛍 下書きを読み込み中…';card.append(status);element.appendChild(card);
-    let draft;try{const data=await requestJson('/api/alibaba/drafts');draft=(data.drafts||[]).find(d=>d.id===match[1]);}
-    catch(error){if(card.isConnected)status.textContent=`下書きを読み込めませんでした: ${error.message}`;return;}
-    if(owner!==sessionId||!card.isConnected)return;
-    if(!draft){status.textContent='この下書きは登録済みか削除済みです。';return;}
-    const price=draft.pricing?`${Number(draft.pricing.selling_price_jpy).toLocaleString('ja-JP')} 円`:'価格未計算';
-    status.textContent=`${draft.review?.verdict||'—'}｜${draft.product?.title||''}｜${price}`;
-    for(const src of (draft.product?.images||[]).filter(src=>SHOP_IMAGE_RE.test(src)).slice(0,MAX_IMAGES)){const img=document.createElement('img');img.alt='加工した商品写真';img.loading='lazy';img.src=src;card.append(img);}
-    const link=document.createElement('a');link.href='/admin';link.className='image-link';link.textContent='管理画面で確認・登録';card.append(document.createElement('br'),link);
-  }
-  async function attachChatListing(element,listingId){
-    const card=document.createElement('div');card.className='chat-product';card.dataset.listingId=listingId;
-    const status=document.createElement('div');status.className='hint chat-product-status';status.textContent='✅ 掲載中の商品を読み込み中…';card.append(status);element.appendChild(card);
-    let item;try{const data=await requestJson('/api/shop/products');item=(data.products||[]).find(p=>p.id===listingId);}
-    catch(error){if(card.isConnected)status.textContent=`掲載中の商品を読み込めませんでした: ${error.message}`;return;}
-    if(!card.isConnected)return;
-    if(!item){status.textContent='この商品は掲載を終えたか削除済みです。';return;}
-    status.textContent=`✅ 掲載中｜${item.title||''}｜${Number(item.price_jpy).toLocaleString('ja-JP')} 円`;
-    for(const src of (item.images||[]).filter(src=>SHOP_IMAGE_RE.test(src)).slice(0,MAX_IMAGES)){const img=document.createElement('img');img.alt='掲載中の商品写真';img.loading='lazy';img.src=src;card.append(img);}
-    const link=document.createElement('a');link.href=`/products/${item.id}`;link.className='image-link';link.textContent='ショップで見る';card.append(document.createElement('br'),link);
-  }
   function isCurrentSend(owner,mode,secretId,version){return (mode?version===viewVersion:!busy)&&sessionId===owner&&isSecret===mode&&(!mode||secretStateFor(owner)?.secretSessionId===secretId);}
   async function sendMessage(event){
     event.preventDefault();const mode=isSecret;
-    const productDraft=!mode&&!manualInput&&$('productDraft').checked&&selectedImages.length>0;
-    const prompt=$('prompt').value.trim()||(mode?'':productDraft?'商品写真を登録して':selectedImages.length?'添付画像を確認してください。':'');
+    const prompt=$('prompt').value.trim()||(mode?'':selectedImages.length?'添付画像を確認してください。':'');
     if(!prompt||busy||!connected||!sessionId||inFlight.has(sessionId))return;
     const owner=sessionId,version=viewVersion,secretState=mode?secretStateFor(owner,true):null,secretId=secretState?.secretSessionId||null;
     const imageIds=mode||manualInput?[]:selectedImages.map(meta=>meta.id),imageSignature=JSON.stringify(imageIds),usedImages=imageIds.length>0;
@@ -600,7 +575,6 @@
     try{
       const body={prompt,session_id:owner,request_id:requestId,image_ids:imageIds,stream:true,is_secret:mode,isSecret:mode};
       if(!mode)Object.assign(body,chatVideoOptions());
-      if(productDraft)body.product_draft=true;
       if(mode)body.secret_session_id=secretId;
       arm();const response=await fetch('/api/chat',{method:'POST',headers:headers(),body:JSON.stringify(body),signal:controller.signal});
       if(!mode&&response.status===409)throw Object.assign(new Error('session is already running'),{recover:true});
@@ -690,10 +664,10 @@
 </script>
 <script>
   const CHAT_VIDEO_RE=/動画ジョブID: ([a-f0-9]{32})/,CHAT_VIDEO_POLL_MS=6000,CHAT_VIDEO_POLL_LIMIT_MS=60*60*1000;
-  const chatVideo={timers:new Map(),blobs:[],epoch:0},chatWebtoon={timers:new Map(),blobs:[],epoch:0};
-  function videoProcessing(){return chatVideo.timers.size>0||chatWebtoon.timers.size>0;}
+  const chatVideo={timers:new Map(),blobs:[],epoch:0};
+  function videoProcessing(){return chatVideo.timers.size>0;}
   function resetChatMedia(state){state.epoch++;for(const timer of state.timers.values())clearTimeout(timer);state.timers.clear();for(const url of state.blobs)try{URL.revokeObjectURL?.(url);}catch(_){}state.blobs=[];}
-  function resetVideoSuite(){resetChatMedia(chatVideo);resetChatMedia(chatWebtoon);const list=document.getElementById('videoProjectList');if(list)list.replaceChildren(Object.assign(document.createElement('p'),{className:'hint',textContent:'まだ動画はありません。'}));updateStatusLamp();}
+  function resetVideoSuite(){resetChatMedia(chatVideo);const list=document.getElementById('videoProjectList');if(list)list.replaceChildren(Object.assign(document.createElement('p'),{className:'hint',textContent:'まだ動画はありません。'}));updateStatusLamp();}
   function chatVideoLabel(job){
     const auto=job.autopilot||{};
     if(job.status==='processing')return auto.current_scene?`🎬 動画を作成中…（シーン ${auto.current_scene}/${auto.scene_count||3}）`:'🎬 脚本を作成中…';
@@ -765,61 +739,7 @@
       card.append(player,save);
     }catch(error){if(current())status.textContent+=` ${error.message}`;}
   }
-  const CHAT_WEBTOON_RE=/マンガジョブID: ([a-f0-9]{32})/,CHAT_WEBTOON_POLL_MS=5000,CHAT_WEBTOON_POLL_LIMIT_MS=30*60*1000;
-  const WEBTOON_PANEL_RE=/^\/api\/webtoon\/jobs\/[a-f0-9]{32}\/panels\/\d+$/;
-  function chatWebtoonLabel(job){
-    if(job.status==='processing'){const p=job.progress||{};return p.total?`📖 マンガを作成中…（コマ ${p.done||0}/${p.total}）`:'📖 小説を読み取り中…';}
-    if(job.status==='failed')return `マンガの作成に失敗しました（${job.error||'不明なエラー'}）。`;
-    return `${job.title?`「${job.title}」`:'マンガ'}が完成しました（${job.panels?.length||0}コマ）。`;
-  }
-  async function privateBlob(url,failure){
-    const response=await fetch(url,{headers:authHeaders(),cache:'no-store'});
-    if(!response.ok)throw new Error(response.status===401?'APIトークンを確認してください':failure);
-    return response.blob();
-  }
-  function attachChatWebtoon(element,text){
-    const match=CHAT_WEBTOON_RE.exec(String(text||''));if(!match||!sessionId||isSecret)return;
-    const card=document.createElement('div');card.className='chat-video chat-webtoon';card.dataset.jobId=match[1];
-    const status=document.createElement('div');status.className='hint chat-video-status';status.setAttribute('aria-live','polite');status.textContent='📖 マンガの状態を確認中…';
-    card.append(status);element.appendChild(card);
-    pollChatWebtoon(card,match[1],sessionId,chatWebtoon.epoch,Date.now());
-  }
-  async function pollChatWebtoon(card,jobId,owner,epoch,started){
-    chatWebtoon.timers.delete(card);
-    const current=()=>epoch===chatWebtoon.epoch&&owner===sessionId&&card.isConnected;
-    if(!current())return;
-    const status=card.querySelector('.chat-video-status');let job;
-    try{job=await requestJson(`/api/webtoon/jobs/${encodeURIComponent(jobId)}`);}
-    catch(error){if(current())status.textContent=/not found/i.test(error.message)?'このマンガはサーバーに残っていません（再起動すると消えます）。もう一度チャットで依頼してください。':`マンガの状態を取得できませんでした: ${error.message}`;updateStatusLamp();return;}
-    if(!current())return;
-    status.textContent=chatWebtoonLabel(job);
-    if(job.status==='processing'){
-      if(Date.now()-started<CHAT_WEBTOON_POLL_LIMIT_MS)chatWebtoon.timers.set(card,setTimeout(()=>pollChatWebtoon(card,jobId,owner,epoch,started),CHAT_WEBTOON_POLL_MS));
-      else status.textContent='マンガの作成に時間がかかっています。あとでこのタスクを開き直してください。';
-      updateStatusLamp();return;
-    }
-    updateStatusLamp();
-    if(job.status!=='succeeded')return;
-    const strip=document.createElement('div');strip.className='webtoon-strip';card.append(strip);
-    try{
-      for(const panel of job.panels||[]){
-        if(!WEBTOON_PANEL_RE.test(String(panel.url||'')))continue;
-        const blob=await privateBlob(panel.url,'マンガの画像を読み込めませんでした');if(!current())return;
-        const src=URL.createObjectURL(blob);chatWebtoon.blobs.push(src);
-        const img=document.createElement('img');img.className='webtoon-panel';img.src=src;img.alt=`コマ ${panel.index}`;strip.append(img);
-      }
-    }catch(error){if(current())status.textContent+=` ${error.message}`;return;}
-    if(job.archive_url!==`/api/webtoon/jobs/${jobId}/archive`)return;
-    const save=document.createElement('button');save.type='button';save.className='image-link';save.textContent='ZIPを保存';
-    save.onclick=async()=>{
-      save.disabled=true;
-      try{const src=URL.createObjectURL(await privateBlob(job.archive_url,'ZIPを読み込めませんでした'));chatWebtoon.blobs.push(src);const link=document.createElement('a');link.href=src;link.download=`webtoon-${jobId.slice(0,8)}.zip`;card.append(link);link.click();link.remove();}
-      catch(error){status.textContent=`${chatWebtoonLabel(job)} ${error.message}`;}
-      finally{save.disabled=false;}
-    };
-    card.append(save);
-  }
-  async function loadFeatures(){let features=null;try{const response=await fetch('/api/features',{cache:'no-store'});features=response&&response.ok?await response.json():null;}catch(_){}const doc=globalThis.document;const hint=doc?.getElementById('videoChatHint');if(hint)hint.hidden=features?.video!==true;const options=doc?.getElementById('videoChatOptions');if(options)options.hidden=features?.video!==true;const webtoon=doc?.getElementById('webtoonChatHint');if(webtoon)webtoon.hidden=features?.webtoon!==true;}
+  async function loadFeatures(){let features=null;try{const response=await fetch('/api/features',{cache:'no-store'});features=response&&response.ok?await response.json():null;}catch(_){}const doc=globalThis.document;const hint=doc?.getElementById('videoChatHint');if(hint)hint.hidden=features?.video!==true;const options=doc?.getElementById('videoChatOptions');if(options)options.hidden=features?.video!==true;}
   loadFeatures();
   $('videoProjectsPanel')?.addEventListener('toggle',loadVideoProjects);
   const VIDEO_EDIT={jobs:[],timer:null,uploading:false,editors:new Map()};

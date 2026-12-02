@@ -37,7 +37,7 @@ function setup(options={}){
     }
     if(options.saved)window.localStorage.setItem('karry-session',options.saved);
     window.fetch=async(url,request={})=>{
-      if(url==='/api/features'){featureCalls.push(url);return json({experimental:options.experimental===true,webtoon:options.webtoon===true||options.experimental===true,video:options.video??options.experimental===true});}
+      if(url==='/api/features'){featureCalls.push(url);return json({experimental:options.experimental===true,video:options.video??options.experimental===true});}
       calls.push({url,request});
       if(options.fetch){const result=await options.fetch(url,request);if(result)return result;}
       const body=request.body?JSON.parse(request.body):{};
@@ -411,6 +411,7 @@ test('saved HTML preview restores without visiting an unpublished public URL',as
  const s=setup({sessions:[['a',r]],fetch:async(url)=>url.startsWith('/api/website-artifacts/')?json(draftReply()):null});
  s.authenticate();await s.win.connectSessions();await tick();
  const frame=s.doc.querySelector('iframe');assert.ok(frame);assert.equal(frame.getAttribute('sandbox'),'allow-scripts');
+  const stage=frame.parentElement;assert.equal(stage.className,'site-preview');assert.equal(frame.getAttribute('width'),'1280');assert.equal(frame.getAttribute('height'),'720');assert.match(stage.style.getPropertyValue('--preview-scale'),/^\d/);
  assert.match(frame.srcdoc,/Private homepage/);assert.match(frame.srcdoc,/connect-src 'none'/);assert.equal(frame.getAttribute('src'),null);
  assert.equal(s.doc.getElementById('latestBox').hidden,true);
  assert.equal(s.doc.querySelector('a[href*="site_" ]'),null);assert.equal(s.win.bad,undefined);
@@ -667,7 +668,7 @@ test('video switched off hides every video entry point even with experimental fe
   const s=setup({experimental:true,video:false});await new Promise(r=>setTimeout(r,5));const $=id=>s.doc.getElementById(id);
   assert.equal($('videoChatHint').hidden,true);assert.equal($('videoChatOptions').hidden,true);
   assert.ok($('videoChatOptions').contains($('videoProjectsPanel'))&&$('videoChatOptions').contains($('videoEditPanel')));
-  assert.equal($('webtoonChatHint').hidden,false);s.dom.window.close();
+  s.dom.window.close();
 });
 
 test('chat reply with a video job ID polls the job and plays the private MP4 inline',async()=>{
@@ -704,41 +705,6 @@ test('failed chat video shows the reason and never fetches a clip',async()=>{
   s.dom.window.close();
 });
 
-test('webtoon hint follows the webtoon feature flag only',async()=>{
-  const core=setup();await new Promise(r=>setTimeout(r,5));assert.equal(core.doc.getElementById('webtoonChatHint').hidden,true);core.dom.window.close();
-  const webtoon=setup({webtoon:true});await new Promise(r=>setTimeout(r,5));assert.equal(webtoon.doc.getElementById('webtoonChatHint').hidden,false);assert.equal(webtoon.doc.getElementById('videoChatHint').hidden,true);webtoon.dom.window.close();
-});
-
-test('chat reply with a webtoon job ID shows the private panels and saves the ZIP with the owner token',async()=>{
-  const job='e'.repeat(32),auth=[];let polls=0,clicked=null;
-  const fetch=async(url,request={})=>{
-    if(url===`/api/webtoon/jobs/${job}`){polls++;return json({job_id:job,status:'succeeded',title:'図書室の古い日記',progress:{done:2,total:2},panels:[{index:1,url:`/api/webtoon/jobs/${job}/panels/1`},{index:2,url:`/api/webtoon/jobs/${job}/panels/2`},{index:3,url:'https://evil.example/x.png'}],archive_url:`/api/webtoon/jobs/${job}/archive`});}
-    if(url.startsWith(`/api/webtoon/jobs/${job}/`)){auth.push([url,request.headers?.Authorization]);return {ok:true,status:200,blob:async()=>new Blob(['png'])};}
-  };
-  const s=setup({fetch,saved:'a',sessions:[['a',record('a','A',`マンガの作成を始めました。\nマンガジョブID: ${job}`)]]});let n=0;s.win.URL.createObjectURL=()=>`blob:webtoon-${++n}`;
-  s.win.HTMLAnchorElement.prototype.click=function(){clicked={href:this.getAttribute('href'),download:this.download};};
-  s.authenticate();await s.win.connectSessions();await new Promise(r=>setTimeout(r,10));
-  const card=s.doc.querySelector('.chat-webtoon');assert.ok(card);assert.equal(polls,1);
-  assert.match(card.querySelector('.chat-video-status').textContent,/「図書室の古い日記」が完成しました（3コマ）/);
-  assert.deepEqual([...card.querySelectorAll('img.webtoon-panel')].map(img=>img.getAttribute('src')),['blob:webtoon-1','blob:webtoon-2']);
-  card.querySelector('button').click();await new Promise(r=>setTimeout(r,10));
-  assert.deepEqual(clicked,{href:'blob:webtoon-3',download:`webtoon-${job.slice(0,8)}.zip`});
-  assert.deepEqual(auth.map(a=>a[1]),['Bearer synthetic-owner','Bearer synthetic-owner','Bearer synthetic-owner']);assert.ok(auth.every(a=>!a[0].includes('evil')));
-  s.dom.window.close();
-});
-
-test('webtoon keeps polling while processing, explains a lost job, and stops on reset',async()=>{
-  const job='f'.repeat(32),lost='9'.repeat(32);let polls=0;
-  const fetch=async(url)=>{if(url===`/api/webtoon/jobs/${job}`){polls++;return json({job_id:job,status:'processing',progress:{done:1,total:4},panels:[]});}if(url===`/api/webtoon/jobs/${lost}`)return json({detail:'webtoon job not found'},404);};
-  const s=setup({fetch,saved:'a',sessions:[['a',record('a','A',`マンガジョブID: ${job}`)],['b',record('b','B',`マンガジョブID: ${lost}`)]]});
-  s.authenticate();await s.win.connectSessions();await new Promise(r=>setTimeout(r,10));
-  assert.match(s.doc.querySelector('.chat-webtoon .chat-video-status').textContent,/コマ 1\/4/);assert.equal(s.win.eval('chatWebtoon.timers.size'),1);assert.equal(s.doc.getElementById('statusLamp').dataset.lamp,'processing');
-  s.win.eval('resetVideoSuite()');assert.equal(s.win.eval('chatWebtoon.timers.size'),0);assert.equal(polls,1);
-  await s.win.selectSession('b');await new Promise(r=>setTimeout(r,10));
-  assert.match(s.doc.querySelector('.chat-webtoon .chat-video-status').textContent,/サーバーに残っていません/);
-  s.dom.window.close();
-});
-
 test('owner token input ignores a Bearer prefix and any stray spaces or line breaks',()=>{
   const s=setup();s.doc.getElementById('apiToken').value='  Bearer synthetic- owner\n';
   assert.equal(s.win.eval('ownerToken()'),'synthetic-owner');assert.equal(s.win.eval('authHeaders()').Authorization,'Bearer synthetic-owner');s.dom.window.close();
@@ -767,28 +733,6 @@ test('chat video label reports the SadTalker result or the automatic 0-yen fallb
   assert.match(label({status:'succeeded',duration_seconds:20,autopilot:{title:'喋る',lip_sync:{requested:true,status:'succeeded'}}}),/「喋る」（20秒）が完成しました。 🗣 写真の人物が喋る動画です（SadTalker）/);
   assert.match(label({status:'succeeded',duration_seconds:9,autopilot:{title:'混雑',lip_sync:{requested:true,status:'fallback',fallback_reason:'sadtalker_busy'}}}),/⚠ SadTalker が混雑していたため、0円ローカル合成（静止画＋ナレーション）に切り替えました/);
   assert.doesNotMatch(label({status:'succeeded',autopilot:{title:'普通'}}),/SadTalker/);s.dom.window.close();
-});
-
-test('KERRY shop lists products by category tab, switches thumbnails in the modal and submits an order',async()=>{
-  const shopHtml=fs.readFileSync('static/shop.html','utf8');const orders=[];
-  const products=[{id:'a'.repeat(32),title:'陶瓷杯',category:'杯子',price_jpy:1580,images:['https://cbu01.alicdn.com/img/1.jpg','https://cbu01.alicdn.com/img/2.jpg','https://evil.example/x.jpg'],specs:[{name:'材质',value:'陶瓷'}],variants:['颜色: 白色']},
-    {id:'b'.repeat(32),title:'收纳盒',category:'收纳',price_jpy:980,images:['https://cbu01.alicdn.com/img/3.jpg'],specs:[],variants:[]}];
-  const dom=new JSDOM(shopHtml,{url:'https://example.onrender.com/shop',runScripts:'dangerously',beforeParse(window){
-    window.fetch=async(url,request={})=>{
-      if(url==='/api/shop/products')return {ok:true,status:200,json:async()=>({products,categories:['收纳','杯子']})};
-      if(url==='/api/shop/orders'){orders.push(JSON.parse(request.body));return {ok:true,status:201,json:async()=>({order_id:'o',status:'received',total_jpy:3160})};}
-    };window.setInterval=()=>0;}});
-  const doc=dom.window.document,$=id=>doc.getElementById(id);await new Promise(r=>setTimeout(r,10));
-  assert.deepEqual([...doc.querySelectorAll('#tabs button')].map(b=>b.textContent),['すべて','收纳','杯子']);
-  assert.equal(doc.querySelectorAll('.card').length,2);doc.querySelector('#tabs button[data-category="杯子"]').click();
-  assert.equal(doc.querySelectorAll('.card').length,1);assert.match(doc.querySelector('.card').textContent,/陶瓷杯1,580円/);
-  doc.querySelector('.card').click();assert.equal($('detailTitle').textContent,'陶瓷杯');assert.equal($('thumbs').children.length,2,'non-alicdn images dropped');
-  $('thumbs').children[1].click();assert.equal($('mainImage').src,'https://cbu01.alicdn.com/img/2.jpg');assert.equal($('thumbs').children[1].getAttribute('aria-current'),'true');
-  assert.match($('specs').textContent,/材质陶瓷/);assert.match($('specs').textContent,/颜色: 白色/);
-  $('buyQuantity').value='2';$('checkoutButton').click();assert.equal($('orderForm').hidden,false);$('orderName').value='山田';$('orderContact').value='y@example.com';
-  $('orderForm').dispatchEvent(new dom.window.Event('submit',{cancelable:true}));await new Promise(r=>setTimeout(r,10));
-  assert.deepEqual(JSON.parse(JSON.stringify(orders)),[{product_id:'a'.repeat(32),quantity:2,name:'山田',contact:'y@example.com',note:'バリエーション: 颜色: 白色'}]);
-  assert.match($('orderStatus').textContent,/受け付けました（合計 3,160円）/);dom.window.close();
 });
 
 test('409 session is already running waits for the server result instead of showing an error or resending',async()=>{
@@ -854,37 +798,6 @@ test('chat video label says when the scenes are Gemini images or fell back to th
   assert.doesNotMatch(label(done),/Gemini/);s.dom.window.close();
 });
 
-test('product-photo switch sends product_draft and the reply shows the polished draft photos',async()=>{
-  const draft='d'.repeat(32),img=`/api/shop/images/${'a'.repeat(32)}.jpg`;
-  const s=setup({sessions:[['a',withImage(record('a','A'))]],fetch:async(url)=>{
-    if(url.startsWith('/api/images/'))return json({image_url:IMAGE_URL});
-    if(url==='/api/alibaba/drafts')return json({drafts:[{id:draft,review:{verdict:'SAFE'},pricing:{selling_price_jpy:2489},product:{title:'マグカップ',images:[img,'https://evil.example/x.jpg']}}]});
-    return null;}});
-  s.authenticate();await s.win.connectSessions();
-  const toggle=s.doc.getElementById('productDraft');toggle.checked=true;toggle.dispatchEvent(new s.win.Event('change'));
-  await s.win.sendMessage({preventDefault(){}});
-  const body=JSON.parse(s.calls.find(c=>c.url==='/api/chat').request.body);
-  assert.equal(body.product_draft,true);assert.equal(body.prompt,'商品写真を登録して');assert.deepEqual(body.image_ids,[IMAGE_ID]);
-  assert.equal(s.win.localStorage.getItem('karry-product-draft'),'1');
-  s.win.addMessage('agent',`🛍 商品写真を下書きに保存しました。\n商品下書きID: ${draft}`);await new Promise(r=>setTimeout(r,5));
-  const card=[...s.doc.querySelectorAll('.chat-product')].at(-1);
-  assert.match(card.querySelector('.chat-product-status').textContent,/SAFE｜マグカップ｜2,489 円/);
-  assert.deepEqual([...card.querySelectorAll('img')].map(i=>i.getAttribute('src')),[img]);
-  assert.equal(card.querySelector('a').getAttribute('href'),'/admin');s.dom.window.close();
-});
-
-test('a chat reply with a listing marker shows the published shop item',async()=>{
-  const listing='e'.repeat(32),img=`/api/shop/images/${'b'.repeat(32)}.jpg`;
-  const s=setup({sessions:[['a',record('a','A')]],fetch:async(url)=>{
-    if(url==='/api/shop/products')return json({products:[{id:listing,title:'折りたたみシリコンカップ',price_jpy:1980,images:[img,'https://evil.example/x.jpg']}]});
-    return null;}});
-  s.authenticate();await s.win.connectSessions();
-  s.win.addMessage('agent',`✅ ショップに掲載しました。\n掲載商品ID: ${listing}`);await new Promise(r=>setTimeout(r,5));
-  const card=[...s.doc.querySelectorAll('.chat-product')].at(-1);
-  assert.match(card.querySelector('.chat-product-status').textContent,/掲載中｜折りたたみシリコンカップ｜1,980 円/);
-  assert.deepEqual([...card.querySelectorAll('img')].map(i=>i.getAttribute('src')),[img]);
-  assert.equal(card.querySelector('a').getAttribute('href'),`/products/${listing}`);s.dom.window.close();
-});
 test('email login stores a session token on this device, connects, and logout forgets it',async()=>{
   const s=setup({sessions:[['a',record('a','A')]],fetch:async(url,request)=>{
     if(url==='/api/login'){const body=JSON.parse(request.body);return body.password==='synthetic-password'?json({token:'karrys1.synthetic.sig',email:body.email}):json({detail:'メールアドレスまたはパスワードが違います'},401);}

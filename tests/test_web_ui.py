@@ -59,7 +59,7 @@ def test_chat_html_is_fresh_and_microphone_permission_is_explicit():
 def test_runtime_overwrite_of_static_index_cannot_replace_chat_ui(tmp_path, monkeypatch):
     import app as app_module
 
-    (tmp_path / "index.html").write_text("<title>Keli Shop MetaCamp 3D</title>", encoding="utf-8")
+    (tmp_path / "index.html").write_text("<title>Sample Site 3D</title>", encoding="utf-8")
     monkeypatch.setattr(app_module, "STATIC_DIR", tmp_path)
     client = TestClient(app)
     for url in ('/', '/static/index.html'):

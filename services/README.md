@@ -17,8 +17,8 @@
 
 | エージェント名 | 分離対象 | 主なファイル |
 | --- | --- | --- |
-| `shop` | A: ECショップ（Keli Shop、Stripe 決済、商品管理） | `src/karry_agent/shop_api.py`, `shop_store.py`, `stripe_checkout.py`, `chat_product.py`, `product_images.py`, `alibaba1688.py`, `alibaba_api.py`, `alibaba_scrape.py`, `metaverse_assets.py`, `static/shop.html` |
-| `video` | B: 動画・メディア制作（リップシンク、動画生成パイプライン） | `src/karry_agent/video_suite.py`, `video_suite_api.py`, `video_projects.py`, `video_edit.py`, `video_edit_api.py`, `chat_video.py`, `lipsync.py`, `lipsync_remote.py`, `sadtalker.py`, `sadtalker_worker.py`, `media_generation.py`, `media_repository.py`, `image_generation.py`, `chat_webtoon.py`, `webtoon/`, `.github/workflows/video-edit.yml` |
+| `shop` | A: ECショップ（Stripe 決済、商品管理） | コアから削除済み。`legacy-features` ブランチに退避 |
+| `video` | B: 動画・メディア制作（リップシンク、動画生成パイプライン） | `src/karry_agent/video_suite.py`, `video_suite_api.py`, `video_projects.py`, `video_edit.py`, `video_edit_api.py`, `chat_video.py`, `lipsync.py`, `lipsync_remote.py`, `sadtalker.py`, `sadtalker_worker.py`, `media_generation.py`, `media_repository.py`, `image_generation.py`, `.github/workflows/video-edit.yml` |
 | `device` | C: 端末監視・遠隔操作（iPhone/Android 画面共有、ReplayKit、自動操作） | `src/karry_agent/mobile_agents.py`, `ota_enrollment.py`, `autonomy/`, `device_app.py`, `ios/`, `android/`, `android-observer/`, `ota/`, `.github/workflows/ios.yml`, `ota-karry-agent-2.yml` |
 | `killswitch` | 安全装置 | 未実装（`JIMMY_AGENT_KILLSWITCH_URL` を登録すると、キルスイッチ作動中でも呼び出せる唯一の宛先になる） |
 

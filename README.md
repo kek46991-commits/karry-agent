@@ -29,15 +29,14 @@ flowchart LR
 
 本番（`main`）は安定したコア機能（タスク管理・チャット・ReAct 実行モニター・Calendar・Web ページ生成・Knowledge Sync/RAG）だけを公開します。
 動画生成（Creative Video Suite / SQL動画プロジェクト / SadTalker）、メディアDB API、Optimus Core、自己修正ループ（[docs/self-correction.md](docs/self-correction.md)）、自律実行（[docs/autonomy.md](docs/autonomy.md)）、小説→縦読みマンガ（[docs/webtoon.md](docs/webtoon.md)）は **実験機能** として既定で無効です。
-無効時は `/api/video/*`・`/api/media/*`・`/api/optimus/*`・`/api/agent/self-correction`・`/api/autonomy/*`・`/api/webtoon/*` が 404 を返し、画面と `/docs` からも外れます（実装・DB スキーマ・テストはそのまま残しています）。
+無効時は `/api/video/*`・`/api/media/*`・`/api/optimus/*`・`/api/agent/self-correction`・`/api/autonomy/*`が 404 を返し、画面と `/docs` からも外れます（実装・DB スキーマ・テストはそのまま残しています）。
 
 | 環境 | 設定 | 用途 |
 | --- | --- | --- |
 | 本番（`main`） | `KARRY_EXPERIMENTAL_FEATURES` 未設定 | 公開・ポートフォリオ用のコア機能のみ |
-| 本番でマンガだけ公開 | `KARRY_WEBTOON=1` | 小説→縦読みマンガ（チャットと `/api/webtoon/*`）だけを有効化。ほかの実験機能は無効のまま |
-| サンドボックス | `KARRY_EXPERIMENTAL_FEATURES=1` | 実験機能（マンガも含む）。動画（チャットでの動画生成・`/api/video/*`・長い動画の編集）は一旦停止中で、さらに `KARRY_VIDEO=1` を付けたときだけ有効 |
+| サンドボックス | `KARRY_EXPERIMENTAL_FEATURES=1` | 実験機能。動画（チャットでの動画生成・`/api/video/*`・長い動画の編集）は一旦停止中で、さらに `KARRY_VIDEO=1` を付けたときだけ有効 |
 
-画面は `GET /api/features`（認証不要・`{"experimental": bool, "webtoon": bool, "video": bool}` のみ）を見て、実験機能の表示を切り替えます。
+画面は `GET /api/features`（認証不要・`{"experimental": bool, "video": bool}` のみ）を見て、実験機能の表示を切り替えます。
 
 ## Core Capabilities
 
@@ -178,14 +177,10 @@ Phase 16 の FastAPI では `/chat` がセッション履歴を保持し、`/run
 
 チャットで画像を依頼すると、`generate_image` ツールが Gemini（`GEMINI_IMAGE_MODEL`、既定は `gemini-2.5-flash-image`）で画像を作ります。画像はタスクの非公開ストアに保存し、回答の下に表示します。存在しないファイル名や URL は返しません。詳細は [docs/image-generation.md](docs/image-generation.md) を参照してください。
 
-### 法務・AIダッシュボード（管理者専用の商品登録・審査・価格計算）
-`/admin` は管理者専用の 1 画面です。`KARRY_API_TOKEN` でログインしたときだけ表示され、API もすべて同じトークンが必要です（未設定なら 503 で閉じます）。1688 の API キーは要りません。
-1. 「1688 商品 URL」と「原価（元）」を手で入れます。為替・国際送料・代行手数料・販売倍率から、販売価格 =（原価 × 22 × 1.05 ＋ 1,200 円）× 1.4 をその場で表示します。
-2. 「取得して審査・価格計算」で、商品ページを普通に 1 回だけ読み（ボット対策の回避はしません）、商標権・薬機法・PSE を SAFE / REJECT で判定し、非公開の下書きに保存します。ページが読めなくても、原価を入れていればエラーにしません。
-3. 商品写真（1688 のページの写真、または自分でアップロードした写真・最大 4 枚）は、Gemini（`GEMINI_IMAGE_MODEL`）で光と背景を整えてショップ用の画像にします。商品そのもの（形・色・部品）は変えません。Gemini が失敗したときは元の写真を使います。チェックを外すと加工しません。
-4. SAFE で価格と商品名がそろった下書きだけ「ショップに登録」で `/shop` に並びます。下書き・掲載中の商品・注文・審査ログも同じ画面で管理します。
+### 管理ダッシュボード（管理者専用）
+`/admin` は管理者専用の画面です。`KARRY_API_TOKEN`（またはメールアドレスとパスワード）でログインしたときだけ表示され、Googleアカウント連携（Calendar 用）を管理します。
 
-手順は [docs/alibaba-1688.md](docs/alibaba-1688.md)。
+ラクマート / 1688 の商品登録・ショップ・小説のマンガ化は、汎用エージェントのコアから外しました。コードは `legacy-features` ブランチに残しています。
 
 ### Creative Video Suite（画像→動画・ナレーション）
 

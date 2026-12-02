@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="karry-admin-version" content="kerry-admin-20261026">
-  <title>法務・AIダッシュボード（管理者専用）</title>
+  <title>管理ダッシュボード（管理者専用）</title>
   <style>
     :root{--bg:#0b1222;--card:#111b30;--line:#263451;--text:#e8eefc;--muted:#9fb0cf;--accent:#7cc4ff;--ok:#5fd38d;--ng:#ff7b7b}
     *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--text)}
@@ -26,7 +26,7 @@
   </style>
 </head>
 <body>
-  <header><h1>⚖ 法務・AIダッシュボード</h1><button id="logout" type="button" class="ghost" hidden>ログアウト</button></header>
+  <header><h1>⚙ 管理ダッシュボード</h1><button id="logout" type="button" class="ghost" hidden>ログアウト</button></header>
   <main>
     <section id="login" aria-labelledby="loginTitle">
       <h2 id="loginTitle">管理者ログイン</h2>
@@ -40,47 +40,11 @@
         <p id="googleStatus" class="hint" aria-live="polite">連携状況を確認しています…</p>
         <div class="actions"><button id="googleConnect" type="button">Googleアカウント連携</button><button id="googleDisconnect" type="button" class="danger" hidden>連携を解除</button></div>
       </section>
-      <section aria-labelledby="entryTitle">
-        <h2 id="entryTitle">🛒 商品登録（1688 商品 URL ＋ 原価）</h2>
-        <div class="grid">
-          <label class="wide">1688 / ラクマート 商品 URL<input id="productUrl" type="url" maxlength="500" placeholder="https://www.rakumart.com/ProductDetails?goods_id=573741401425&amp;fromPlatform=1688"></label><div id="autofillStatus" class="wide hint" aria-live="polite">URL を貼ると、商品名・原価（元）・カテゴリーを自動で入れます。</div>
-          <label>原価（元）<input id="costCny" type="number" min="0.01" max="100000" step="0.01" placeholder="例: 100"></label>
-          <label>商品名（ページが読めないとき）<input id="title" type="text" maxlength="200"></label>
-          <label>カテゴリー（任意）<input id="category" type="text" maxlength="80"></label>
-          <label class="wide">商品写真（任意・最大5枚まとめて選べます。1 枚目がメイン画像）<input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
-          <label class="wide check"><span><input id="enhance" type="checkbox" checked> 🎨 Gemini で写真の光と背景を整える（商品そのものは変えません）</span></label>
-          <label class="wide check"><span><input id="autoPublish" type="checkbox" checked> ✅ 原価を入れて審査が SAFE なら、そのままショップに掲載する</span></label>
-        </div>
-        <div class="grid" style="margin-top:10px">
-          <label>為替（円/元）<input id="rate" type="number" min="1" max="100" step="0.01"></label>
-          <label>国際送料・関税（円）<input id="shipping" type="number" min="0" step="10"></label>
-          <label>関税率（追加）<input id="duty" type="number" min="0" max="1" step="0.01"></label>
-          <label>国内送料（円）<input id="domestic" type="number" min="0" step="10"></label>
-          <label>モール手数料率<input id="mallFee" type="number" min="0" max="0.5" step="0.01"></label>
-          <label>代行手数料率<input id="agentFee" type="number" min="0" max="1" step="0.01"></label>
-          <label>販売倍率（×）<input id="markup" type="number" min="1" max="5" step="0.05"></label>
-        </div>
-        <details class="wide" id="bookmarkletHelp"><summary>🔖 ラクマートのページから取り込むボタン（ブックマーク）</summary>
-          <p class="hint">1688 がページを止めるときに使います。下のボタンをブックマークバーへドラッグするか、「コピー」してブックマークの URL に貼ってください。ログイン済みのブラウザでラクマートの商品ページを開いて押すと、商品名・原価（元）・写真がこの画面に入ります。トークンは含みません。</p>
-          <p><a id="bookmarklet" href="#">🔖 KERRY に取り込む</a> <button id="copyBookmarklet" type="button">コピー</button></p>
-        </details>
-        <p id="pricePreview" class="preview" aria-live="polite">原価（元）を入れると販売価格を計算します。</p>
-        <div class="actions"><button id="evaluate" type="button">取得して審査・価格計算</button><button id="register" type="button" disabled>ショップに登録</button></div>
-        <p id="entryStatus" class="status" aria-live="polite"></p>
-        <div id="result"></div>
-      </section>
-      <section aria-labelledby="draftsTitle"><h2 id="draftsTitle">📝 下書き</h2><div id="drafts"><p class="hint">まだ下書きはありません。</p></div></section>
-      <section aria-labelledby="productsTitle"><h2 id="productsTitle">🛍 掲載中の商品</h2><div id="products"><p class="hint">まだ掲載していません。</p></div></section>
-      <section aria-labelledby="ordersTitle"><h2 id="ordersTitle">🧾 注文</h2><div id="orders"><p class="hint">まだ注文はありません。</p></div></section>
-      <section aria-labelledby="logTitle"><h2 id="logTitle">⚖ 審査ログ</h2><div id="log"><p class="hint">まだ記録はありません。</p></div></section>
     </div>
   </main>
 <script>
-  const $=id=>document.getElementById(id),KEY='karry-admin-token',IMG=/^(https:\/\/(cbu01|img)\.alicdn\.com\/|\/api\/shop\/images\/[a-f0-9]{32}\.jpg$)/;
-  function readPhoto(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('写真を読めませんでした。'));reader.readAsDataURL(file);});}
-  const PRICING={rate:'cny_jpy_rate',agentFee:'agent_fee_rate',shipping:'shipping_jpy',markup:'markup',duty:'duty_rate',domestic:'domestic_shipping_jpy',mallFee:'mall_fee_rate'};
+  const $=id=>document.getElementById(id),KEY='karry-admin-token';
   const state={token:'',draft:null};
-  const yen=v=>`${Math.round(Number(v)||0).toLocaleString('ja-JP')}円`;
   function el(tag,props={},...children){const e=document.createElement(tag);Object.assign(e,props);e.append(...children);return e;}
   function empty(text){return el('p',{className:'hint',textContent:text});}
   async function api(url,options={}){
@@ -100,109 +64,7 @@
     catch(error){if(error.message!=='unauthorized')logout('ログインできませんでした。');return;}
     finally{$('loginSubmit').disabled=false;}
     sessionStorage.setItem(KEY,state.token);$('adminToken').value='';$('loginStatus').textContent='';
-    $('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;refresh(true);
-  }
-  function pricing(){const out={};for(const [id,key] of Object.entries(PRICING)){const v=$(id).value;if(v!==''&&Number.isFinite(Number(v)))out[key]=Number(v);}return out;}
-  function preview(){
-    const cost=Number($('costCny').value),p={cny_jpy_rate:22,agent_fee_rate:0.05,shipping_jpy:1200,markup:1.4,duty_rate:0,domestic_shipping_jpy:0,mall_fee_rate:0,...pricing()};
-    if(!(cost>0)){$('pricePreview').textContent='原価（元）を入れると販売価格を計算します。';return;}
-    const goods=cost*p.cny_jpy_rate,fee=goods*p.agent_fee_rate,duty=goods*p.duty_rate,landed=goods+fee+duty+p.shipping_jpy+p.domestic_shipping_jpy,price=Math.ceil(Number((landed*p.markup/(1-p.mall_fee_rate)).toFixed(6))),profit=price-landed-price*p.mall_fee_rate;
-    $('pricePreview').textContent=`販売価格（目安） ${yen(price)} ＝（${yen(goods)} ＋ 代行手数料 ${yen(fee)} ＋ 送料・関税 ${yen(p.shipping_jpy+duty)} ＋ 国内送料 ${yen(p.domestic_shipping_jpy)}）× ${p.markup}${p.mall_fee_rate?` ÷（1 − モール手数料 ${p.mall_fee_rate}）`:''}｜粗利益 ${yen(profit)}`;
-  }
-  function canRegister(d){return !!(d&&d.review?.verdict==='SAFE'&&d.pricing&&!d.product?.title_missing);}
-  function renderResult(d){
-    state.draft=d;$('register').disabled=!canRegister(d);if(!d){$('result').replaceChildren();return;}
-    const r=d.review||{},p=d.product||{},pr=d.pricing;
-    const verdict=el('div',{className:'verdict',textContent:`法的審査: ${r.verdict||'—'}`});verdict.dataset.verdict=r.verdict||'';
-    const checks=el('ul',{className:'checks'},...Object.values(r.checks||{}).map(c=>{const li=el('li',{textContent:`${c.label}: ${c.status} — ${c.reason}`});li.dataset.status=c.status;return li;}));
-    const price=pr?el('table',{className:'price'},...[['原価',`${pr.cost_cny} 元`],['商品代金',yen(pr.goods_jpy)],['代行手数料',yen(pr.agent_fee_jpy)],['送料・関税',yen(pr.shipping_jpy)],...(pr.duty_jpy?[['関税（追加）',yen(pr.duty_jpy)]]:[]),...(pr.domestic_shipping_jpy?[['国内送料',yen(pr.domestic_shipping_jpy)]]:[]),['仕入れ総額',yen(pr.landed_cost_jpy)],['販売価格',yen(pr.selling_price_jpy)],...(pr.mall_fee_jpy?[['モール手数料',yen(pr.mall_fee_jpy)]]:[]),['粗利益',`${yen(pr.profit_jpy)}（${Math.round((pr.margin_rate||0)*100)}%）`]].map(([k,v])=>el('tr',{},el('td',{textContent:k}),el('td',{textContent:v})))):empty(d.pricing_error||'原価（元）を入力すると販売価格を計算できます。');
-    const pics=el('div',{className:'photos'},...(p.images||[]).filter(src=>IMG.test(src)).slice(0,12).map(src=>{const i=el('img',{alt:p.title||'商品写真',loading:'lazy'});i.referrerPolicy='no-referrer';i.src=src;return i;}));
-    const ip=p.image_processing,art=!ip?'':ip.engine!=='gemini'?`写真 ${ip.sources} 枚をそのまま使います。`:ip.sources===0?'🎨 使える写真がありませんでした。商品写真を追加してください。':ip.enhanced===ip.sources?`🎨 Gemini で写真 ${ip.enhanced} 枚の光と背景を整えました。`:`🎨 Gemini で ${ip.enhanced}/${ip.sources} 枚を整えました（残りは元の写真）。`;
-    $('result').replaceChildren(el('p',{textContent:`${p.title||''}（${p.product_id||'—'}）`}),pics,empty(art),verdict,checks,price,empty((p.notes||[]).join(' ')),empty(r.disclaimer||''));
-  }
-  const BOOKMARKLET="(()=>{const A='ORIGIN',find=v=>{const q=[v];while(q.length){const c=q.shift();if(c&&c.details&&c.details.goodsId&&Array.isArray(c.details.images))return c.details;q.push(...(c&&c.$children||[]));}},r=document.querySelector('#app'),d=r&&r.__vue__&&find(r.__vue__);if(!d){alert('ラクマートの商品ページが開き終わってから押してください。');return;}const p=((d.goodsInfo||{}).priceRanges||[]).map(x=>Number(x.priceMin)).filter(n=>n>0),o={v:1,goods_id:String(d.goodsId),platform:String(d.fromPlatform||''),title:String(d.titleT||d.titleC||'').slice(0,200),cost_cny:p.length?Math.min(...p):null,images:d.images.filter(u=>typeof u==='string').slice(0,5)};window.open(A+'/admin#rakumart='+encodeURIComponent(JSON.stringify(o)),'_blank');})()";
-  function bookmarkletHref(){return 'javascript:'+encodeURIComponent(BOOKMARKLET.replace('ORIGIN',location.origin));}
-  function readImport(){
-    const m=location.hash.match(/^#rakumart=(.+)$/);if(!m)return;
-    history.replaceState(null,'',location.pathname+location.search);
-    const status=$('autofillStatus');let d;
-    try{d=JSON.parse(decodeURIComponent(m[1]));}catch(_){status.textContent='⚠ 取り込みデータを読めませんでした。';return;}
-    const id=String(d?.goods_id||'');if(!/^\d{6,20}$/.test(id)){status.textContent='⚠ ラクマートの商品 ID を読めませんでした。';return;}
-    if(d.platform&&String(d.platform)!=='1688'){status.textContent='⚠ ラクマートの 1688 商品だけ取り込めます（タオバオ・天猫はまだ使えません）。';return;}
-    const url=`https://www.rakumart.com/ProductDetails?goods_id=${id}&fromPlatform=1688`,filled=[];
-    $('productUrl').value=url;state.autofilled=url;state.importUrl=url;
-    const title=typeof d.title==='string'?d.title.trim().slice(0,200):'';if(title){$('title').value=title;filled.push('商品名');}
-    const cost=Number(d.cost_cny);if(cost>0&&cost<=100000){$('costCny').value=String(Math.round(cost*100)/100);filled.push('原価');preview();}
-    state.importImages=(Array.isArray(d.images)?d.images:[]).filter(u=>typeof u==='string').map(u=>u.startsWith('//')?'https:'+u:u).filter(u=>/^https:\/\/(cbu01|img)\.alicdn\.com\//.test(u)).slice(0,5);
-    if(state.importImages.length)filled.push(`写真 ${state.importImages.length} 枚`);
-    status.textContent=filled.length?`✅ ラクマートから取り込みました（${filled.join('・')}）。商品 ID: ${id}`:`商品 ID ${id} を取り込みました。商品名と原価（元）を入れてください。`;
-  }
-  const PRODUCT_URL=/^(?:\d{6,20}|https?:\/\/[^\s]*(?:1688\.com|rakumart\.(?:com|cn))\/\S+)$/i;
-  async function autofill(){
-    const product=$('productUrl').value.trim(),status=$('autofillStatus');
-    if(product!==state.importUrl)state.importImages=[];
-    if(!PRODUCT_URL.test(product)||product===state.autofilled)return;
-    state.autofilled=product;status.textContent='🔎 商品ページを読み取っています…';
-    try{const {response,data}=await api('/api/alibaba/fetch',{method:'POST',body:JSON.stringify({product})});
-      if($('productUrl').value.trim()!==product)return;
-      if(!response.ok){status.textContent=`⚠ 自動入力できませんでした: ${typeof data.detail==='string'?data.detail:'入力を確認してください。'} 商品名と原価（元）を手で入れてください。`;return;}
-      const p=data.product||{},filled=[];
-      if(!p.title_missing&&p.title&&!$('title').value.trim()){$('title').value=p.title;filled.push('商品名');}
-      if(p.min_price_cny>0&&$('costCny').value===''){$('costCny').value=p.min_price_cny;filled.push('原価');preview();}
-      if(p.category&&!$('category').value.trim()){$('category').value=p.category;filled.push('カテゴリー');}
-      const pics=(p.images||[]).length;if(pics)filled.push(`写真 ${pics} 枚`);
-      status.textContent=filled.length?`✅ 自動入力しました（${filled.join('・')}）。商品 ID: ${p.product_id}`:`商品 ID ${p.product_id} を確認しました。ページから読めた項目がないため、商品名と原価（元）を入れてください。`;}
-    catch(error){if(error.message!=='unauthorized')status.textContent='通信に失敗しました。';state.autofilled='';}
-  }
-  async function evaluate(){
-    const product=$('productUrl').value.trim(),cost=Number($('costCny').value);
-    if(!product){$('entryStatus').textContent='1688 かラクマートの商品 URL を入れてください。';return;}
-    const files=[...($('photos').files||[])];if(files.length>5||files.some(f=>f.size>8*1024*1024)){$('entryStatus').textContent='商品写真は 5 枚まで、1 枚 8MB までです。';return;}
-    const body={product,pricing:pricing(),title:$('title').value.trim(),category:$('category').value.trim(),enhance_images:$('enhance').checked,auto_publish:$('autoPublish').checked};if($('costCny').value!==''&&cost>0)body.cost_cny=cost;if(!files.length&&product===state.importUrl&&state.importImages?.length)body.image_urls=state.importImages;
-    $('evaluate').disabled=true;$('entryStatus').textContent=$('enhance').checked?'写真を Gemini で整えて、審査・計算しています（1 分ほどかかります）…':'審査・計算しています…';
-    try{body.photos=await Promise.all(files.map(readPhoto));}catch(error){$('entryStatus').textContent=error.message;$('evaluate').disabled=false;return;}
-    try{const {response,data}=await api('/api/alibaba/evaluate',{method:'POST',body:JSON.stringify(body)});
-      if(!response.ok){$('entryStatus').textContent=typeof data.detail==='string'?data.detail:'入力を確認してください。';return;}
-      if(data.publish?.published){renderResult(null);$('entryStatus').textContent=`✅ 審査 SAFE のため、ショップに掲載しました（${yen(data.publish.listing?.price_jpy)}）。`;refresh();return;}
-      const draft={...data.draft,pricing_error:data.pricing_error};renderResult(draft);
-      $('entryStatus').textContent=data.publish?.reason?`📝 下書きに保存しました。自動掲載しなかった理由: ${data.publish.reason}`:canRegister(draft)?'✅ 下書きに保存しました。「ショップに登録」で掲載できます。':`📝 下書きに保存しました。${draft.review?.verdict==='REJECT'?'REJECT のため登録できません。':draft.product?.title_missing?'登録するには商品名を入れて計算し直してください。':'登録するには原価（元）を入れて計算し直してください。'}`;
-      refresh();}
-    catch(error){if(error.message!=='unauthorized')$('entryStatus').textContent='通信に失敗しました。';}
-    finally{$('evaluate').disabled=false;}
-  }
-  async function publish(id){
-    try{const {response,data}=await api('/api/alibaba/publish',{method:'POST',body:JSON.stringify({draft_id:id})});
-      $('entryStatus').textContent=response.status===201?`✅ ショップに登録しました（${yen(data.listing?.price_jpy)}）。`:`⛔ ${data.reason||data.detail||'登録できませんでした。'}`;
-      if(response.status===201&&state.draft?.id===id)renderResult(null);refresh();}
-    catch(error){if(error.message!=='unauthorized')$('entryStatus').textContent='通信に失敗しました。';}
-  }
-  async function remove(url){try{await api(url,{method:'DELETE'});refresh();}catch(_){}}
-  function address(a){return a?[a.postal_code&&`〒${a.postal_code}`,a.state,a.city,a.line1,a.line2].filter(Boolean).join(' '):'';}
-  function orderText(o){
-    const paid=o.status==='paid',status=paid?`💳 決済済み${o.stripe_mode==='test'?'（テスト）':''}`:'📝 申込（未決済）';
-    return [new Date(Number(o.created_at)*1000).toLocaleString('ja-JP'),status,`${o.title}×${o.quantity}${o.variant?`（${o.variant}）`:''}`,yen(o.total_jpy),
-      o.name,paid?`☎ ${o.phone||'—'}`:o.contact,paid&&o.email?o.email:'',paid?`🚚 ${address(o.address)||'—'}`:o.note||''].filter(Boolean).join('｜');
-  }
-  async function setListPrice(p){
-    const input=prompt(`「${p.title}」の通常価格（円）。販売価格 ${yen(p.price_jpy)} より高い、実際に販売していた価格だけを入れてください（景品表示法の二重価格表示）。空欄で解除します。`,p.list_price_jpy||'');
-    if(input==null)return;const value=input.trim()===''?null:Number(input.replace(/[^0-9]/g,''));
-    try{const {response,data}=await api(`/api/shop/admin/products/${p.id}`,{method:'PATCH',body:JSON.stringify({list_price_jpy:value})});
-      $('entryStatus').textContent=response.ok?(value?`✅ 通常価格を ${yen(value)} にしました（${data.product?.discount_percent}% OFF）。`:'✅ 通常価格を外しました。'):`⛔ ${typeof data.detail==='string'?data.detail:'通常価格を保存できませんでした。'}`;refresh();}
-    catch(error){if(error.message!=='unauthorized')$('entryStatus').textContent='通信に失敗しました。';}
-  }
-  function row(text,...buttons){return el('div',{className:'row'},el('span',{textContent:text}),el('span',{className:'acts'},...buttons));}
-  function button(text,cls,onclick,disabled=false){const b=el('button',{type:'button',className:cls,textContent:text,disabled});b.addEventListener('click',onclick);return b;}
-  async function refresh(withConfig=false){
-    if(!state.token)return;
-    try{
-      if(withConfig){const {data}=await api('/api/alibaba/config');for(const [id,key] of Object.entries(PRICING))if($(id).value===''&&data.pricing?.[key]!=null)$(id).value=data.pricing[key];preview();}
-      const [drafts,products,orders,log]=await Promise.all(['/api/alibaba/drafts','/api/shop/admin/products','/api/shop/admin/orders','/api/alibaba/logs?limit=50'].map(u=>api(u).then(r=>r.data)));
-      const ds=drafts.drafts||[];$('drafts').replaceChildren(...(ds.length?ds.map(d=>row(`${d.review?.verdict||'—'}｜${d.product?.title||''}｜${d.pricing?yen(d.pricing.selling_price_jpy):'価格未計算'}`,button('登録','',()=>publish(d.id),!canRegister(d)),button('削除','danger',()=>remove(`/api/alibaba/drafts/${d.id}`)))):[empty('まだ下書きはありません。')]));
-      const ps=products.products||[];$('products').replaceChildren(...(ps.length?ps.map(p=>row(`${p.title}｜${p.category}｜${yen(p.price_jpy)}${p.discount_percent?`｜通常 ${yen(p.list_price_jpy)}（${p.discount_percent}% OFF）`:''}${p.sold?`｜販売 ${p.sold} 個`:''}${p.bestseller?'｜🔥 売れ筋':''}`,button('掲載停止','danger',()=>remove(`/api/shop/admin/products/${p.id}`)),button('通常価格','',()=>setListPrice(p)))):[empty('まだ掲載していません。')]));
-      const os=orders.orders||[];$('orders').replaceChildren(...(os.length?os.slice(0,50).map(o=>{const r=row(orderText(o));r.dataset.level=o.status==='paid'?'SAFE':'';return r;}):[empty('まだ注文はありません。')]));
-      const es=log.entries||[];$('log').replaceChildren(...(es.length?es.map(e=>{const r=row(`${new Date(Number(e.at||e.created_at||0)*1000).toLocaleTimeString('ja-JP')}｜${e.action}｜${e.verdict||e.status}｜${e.product_id||'—'} ${e.title||''}${e.message?`｜${e.message}`:''}`);r.dataset.level=e.status==='error'?'error':e.verdict||e.status;return r;}):[empty('まだ記録はありません。')]));
-    }catch(_){}
-    loadGoogle();
+    $('login').hidden=true;$('dashboard').hidden=false;$('logout').hidden=false;loadGoogle();
   }
   async function loadGoogle(){
     try{
@@ -245,16 +107,6 @@
   $('logout').addEventListener('click',()=>logout('ログアウトしました。'));
   $('googleConnect').addEventListener('click',connectGoogle);
   $('googleDisconnect').addEventListener('click',disconnectGoogle);
-  $('evaluate').addEventListener('click',evaluate);
-  $('productUrl').addEventListener('change',autofill);
-  $('productUrl').addEventListener('paste',()=>setTimeout(autofill,0));
-  $('register').addEventListener('click',()=>{if(state.draft)publish(state.draft.id);});
-  for(const id of ['costCny',...Object.keys(PRICING)])$(id).addEventListener('input',preview);
-  setInterval(()=>{if(!$('dashboard').hidden)refresh();},15000);
-  $('bookmarklet').href=bookmarkletHref();
-  $('bookmarklet').addEventListener('click',event=>{event.preventDefault();$('autofillStatus').textContent='このボタンはブックマークに入れて、ラクマートの商品ページで押してください。';});
-  $('copyBookmarklet').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(bookmarkletHref());$('autofillStatus').textContent='📋 コピーしました。ブックマークの URL に貼ってください。';}catch(_){$('autofillStatus').textContent='コピーできませんでした。ボタンを長押しして URL をコピーしてください。';}});
-  readImport();
   const saved=sessionStorage.getItem(KEY);if(saved)login(saved);
 </script>
 </body>
