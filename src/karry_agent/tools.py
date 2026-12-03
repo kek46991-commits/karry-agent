@@ -554,7 +554,7 @@ def build_default_registry() -> ToolRegistry:
     string_param = {"type": "string"}
     registry.register("get_current_datetime", "現在の日時を取得する", {"type": "object", "properties": {}}, get_current_datetime)
     registry.register("web_search_mock", "Web 検索のモックを実行する", {"type": "object", "properties": {"query": string_param}, "required": ["query"]}, web_search_mock)
-    registry.register("generate_image", "プロンプトから画像を1枚生成し、タスクに保存してチャットの回答に表示する。URLやファイルパスは返さない", {"type": "object", "properties": {"prompt": {"type": "string", "description": "生成する画像の具体的な説明"}}, "required": ["prompt"]}, generate_image)
+    registry.register("generate_image", "プロンプトから画像を1枚生成し、タスクに保存してチャットの回答に表示する。URLやファイルパスは返さない", {"type": "object", "properties": {"prompt": {"type": "string", "description": "生成する画像の具体的な説明"}, "aspect_ratio": {"type": "string", "enum": ["16:9", "9:16", "1:1", "4:3", "3:4"], "description": "縦横比（スライドは16:9）"}}, "required": ["prompt"]}, generate_image)
     registry.register("browse_path", "ワークスペース内のファイルまたはディレクトリを閲覧する", {"type": "object", "properties": {"path": string_param, "max_entries": {"type": "integer", "minimum": 1, "maximum": 500}}, "required": []}, browse_path)
     registry.register("append_text_file", "ワークスペース内の UTF-8 テキストファイルへ追記する", {"type": "object", "properties": {"path": string_param, "content": string_param}, "required": ["path", "content"]}, append_text_file)
     registry.register("list_workspace", "ワークスペース内のファイル一覧を取得する", {"type": "object", "properties": {"path": string_param, "max_entries": {"type": "integer", "minimum": 1, "maximum": 500}}, "required": []}, list_workspace)
