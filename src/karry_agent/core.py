@@ -180,7 +180,7 @@ _IMAGE_OUTPUT_RE = re.compile(r"(?:画像|一枚絵|1枚絵|(?<!文字)絵|イ�
 _SINGLE_IMAGE_RE = re.compile(r"スライド|一枚絵|1枚絵|一枚で|1枚で|一枚の|1枚の|アート|ポスター|自己紹介|サイケデリック|\bslide\b|\bposter\b", re.IGNORECASE)
 _MANY_IMAGES_RE = re.compile(r"(?:[2-9２-９]|[二三四五六七八九]|複数)\s*枚")
 _KEEP_PHOTO_RE = re.compile(r"本物の写真|実際の写真|元の写真|写真(?:を|は)?そのまま|そのまま(?:の)?写真|写真を(?:使|入れ|貼|配置|載せ|合成)|加工(?:せず|しない)|\breal\s+photo|\bas[- ]is\b", re.IGNORECASE)
-SINGLE_IMAGE_STYLE = ("\n\n出力: すべての要素を1画面に凝縮した、高精細な1枚の静止画（アート風スライド画像）にしてください。"
+SINGLE_IMAGE_STYLE = ("\n\n出力: すべての要素を1画面に凝縮した、高精細な1枚の静止画（アート風の1枚画像）にしてください。"
                       "HTML・コード・URL・ブラウザ画面やウィンドウ枠は描かないでください。文字は大きく読みやすく、日本語は正確に書いてください。")
 
 
@@ -571,7 +571,8 @@ class AgentCore:
         image_prompt = request + context + SINGLE_IMAGE_STYLE
         agent_loop.LoopState(agent_loop.LoopLimits(max_steps=1)).progress(1, "ステップ 1/1: generate_image で1枚の画像を作成中…", action="generate_image")
         try:
-            result = self.registry.execute("generate_image", {"prompt": image_prompt})
+            ratio = image_generation.aspect_ratio_for(request)
+            result = self.registry.execute("generate_image", {"prompt": image_prompt, **({"aspect_ratio": ratio} if ratio else {})})
         except Exception as exc:
             self.healer.analyze_and_heal(exc, {"source": "image_creation_core"})
             result = {"status": "error", "error": "画像を作成できませんでした。"}

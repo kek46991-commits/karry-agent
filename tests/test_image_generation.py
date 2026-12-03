@@ -208,3 +208,9 @@ def test_attached_photo_is_sent_as_reference_when_not_kept(monkeypatch):
             image_generation.generate_image('この写真の雰囲気で猫の絵')
     parts = prompts[0]['contents']
     assert isinstance(parts, list) and parts[1].inline_data.data
+
+
+def test_user_orientation_beats_the_slide_default():
+    assert image_generation.aspect_ratio_for('縦長の自己紹介スライドを一枚絵で') == '9:16'
+    assert image_generation.aspect_ratio_for('自己紹介スライドを一枚絵で') == '16:9'
+    assert image_generation.aspect_ratio_for('猫の一枚絵') is None
