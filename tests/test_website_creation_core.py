@@ -315,3 +315,9 @@ def test_keep_photo_request_with_attachment_goes_straight_to_one_image():
     result = AgentCore(client=client, registry=registry).run("この本物の写真をそのまま使って自己紹介を作って", images=[image])
     assert result.status == "completed" and "そのまま配置" in result.text
     assert generate.call_count == 1 and prepare.call_count == 0 and generator.call_count == 0
+
+
+def test_analysis_of_an_image_is_not_an_image_request_but_html_as_a_topic_is():
+    from karry_agent.core import _is_image_request
+    assert not _is_image_request("自己紹介スライド画像を分析して、改善案を作って")
+    assert _is_image_request("HTML入門ポスターを画像にして") and not _is_website_creation_request("HTML入門ポスターを画像にして")

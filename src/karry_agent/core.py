@@ -175,7 +175,8 @@ _IMAGE_TARGET_RE = re.compile(r"画像|一枚絵|1枚絵|(?<!文字)絵|イラ�
 _IMAGE_CREATE_RE = re.compile(r"に(?:して|変換)|で(?:出|作|生成|描|ください|お願い|ほしい|欲しい)|作|生成|描|出して|ほしい|欲しい|\b(?:draw|generate|create|make)\b", re.IGNORECASE)
 _NO_HTML_RE = re.compile(r"HTML(?:に|で|は|を)?(?:しない|せず|不要|いらない|使わない|じゃな|ではな|作らない)|HTML(?:なし|抜き)|\bno\s+html\b|\bnot\s+(?:as\s+)?html\b", re.IGNORECASE)
 _EXPLICIT_HTML_RE = re.compile(r"HTML|(?:Web|ウェブ)(?:ページ|サイト)|ホームページ|website|web\s*page", re.IGNORECASE)
-_IMAGE_ANALYSIS_RE = re.compile(r"解析|分析|読(?:んで|み取)|説明して|何が写|文字起こし|OCR", re.IGNORECASE)
+_IMAGE_ANALYSIS_RE = re.compile(r"解析|分析|読(?:んで|み取)|説明して|何が写|文字起こし|OCR|改善案|レビュー|評価|要約", re.IGNORECASE)
+_IMAGE_OUTPUT_RE = re.compile(r"(?:画像|一枚絵|1枚絵|(?<!文字)絵|イラスト|静止画)(?:に|で|として)(?:して|変換|出|作|生成|描|ください|お願い|ほしい|欲しい)|\bas\s+an?\s+(?:image|picture)\b", re.IGNORECASE)
 _SINGLE_IMAGE_RE = re.compile(r"スライド|一枚絵|1枚絵|一枚で|1枚で|一枚の|1枚の|アート|ポスター|自己紹介|サイケデリック|\bslide\b|\bposter\b", re.IGNORECASE)
 _MANY_IMAGES_RE = re.compile(r"(?:[2-9２-９]|[二三四五六七八九]|複数)\s*枚")
 _KEEP_PHOTO_RE = re.compile(r"本物の写真|実際の写真|元の写真|写真(?:を|は)?そのまま|そのまま(?:の)?写真|写真を(?:使|入れ|貼|配置|載せ|合成)|加工(?:せず|しない)|\breal\s+photo|\bas[- ]is\b", re.IGNORECASE)
@@ -189,9 +190,9 @@ def _is_image_request(prompt: str) -> bool:
     no_html = bool(_NO_HTML_RE.search(text))
     if no_html and (_IMAGE_TARGET_RE.search(text) or _SINGLE_IMAGE_RE.search(text)):
         return True
-    if _EXPLICIT_HTML_RE.search(text) and not no_html:
-        return False
-    if _IMAGE_ANALYSIS_RE.search(text) and not _SINGLE_IMAGE_RE.search(text):
+    if _IMAGE_OUTPUT_RE.search(text):
+        return True
+    if _EXPLICIT_HTML_RE.search(text) or _IMAGE_ANALYSIS_RE.search(text):
         return False
     return bool(_IMAGE_TARGET_RE.search(text) and _IMAGE_CREATE_RE.search(text))
 
