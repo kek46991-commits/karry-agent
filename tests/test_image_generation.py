@@ -214,3 +214,14 @@ def test_user_orientation_beats_the_slide_default():
     assert image_generation.aspect_ratio_for('縦長の自己紹介スライドを一枚絵で') == '9:16'
     assert image_generation.aspect_ratio_for('自己紹介スライドを一枚絵で') == '16:9'
     assert image_generation.aspect_ratio_for('猫の一枚絵') is None
+
+
+def test_near_16_9_output_is_cropped_to_exact_16_9(monkeypatch):
+    from PIL import Image
+    import io
+    image_api(monkeypatch, gemini_image(picture(size=(1344, 768))))
+    stored = []
+    with image_generation.generation_context(lambda body, mime, name: stored.append(body) or {'id': 'x', 'width': 1, 'height': 1}):
+        assert image_generation.generate_image('自己紹介スライド')['status'] == 'success'
+    with Image.open(io.BytesIO(stored[0])) as out:
+        assert out.size == (1344, 756)

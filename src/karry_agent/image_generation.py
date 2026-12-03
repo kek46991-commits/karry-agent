@@ -68,6 +68,23 @@ def aspect_ratio_for(text: str) -> str | None:
     return next((ratio for ratio, words in _RATIO_RULES if any(word in lowered for word in words)), None)
 
 
+def crop_to_ratio(body: bytes, ratio: str) -> bytes:
+    """Gemini は 16:9 指定でも 1344×768 などの近い比率で返すため、中央を切り出して指定どおりの比率にする。"""
+    from PIL import Image
+
+    rw, rh = (int(v) for v in ratio.split(":"))
+    with Image.open(io.BytesIO(body)) as source:
+        image = source.convert("RGB")
+    width, height = image.size
+    target_w, target_h = min(width, round(height * rw / rh)), min(height, round(width * rh / rw))
+    if (target_w, target_h) == (width, height):
+        return body
+    left, top = (width - target_w) // 2, (height - target_h) // 2
+    out = io.BytesIO()
+    image.crop((left, top, left + target_w, top + target_h)).save(out, format="PNG")
+    return out.getvalue()
+
+
 def place_photo(canvas: bytes, photo: bytes) -> bytes:
     """生成した背景の左側に、添付写真を描き直さず（切り抜き・縮小のみで）白枠付きで配置する。"""
     from PIL import Image, ImageOps
@@ -216,7 +233,8 @@ def generate_image(prompt: str, aspect_ratio: str | None = None) -> dict[str, An
         return {"status": "error", "error": "画像が返されませんでした。安全フィルター等の可能性があります。内容を変えて再度依頼してください。",
                 "error_code": "output_missing"}
     try:
-        body = place_photo(found[0], refs[0]["data"]) if keep_photo else _to_jpeg(found[0])
+        canvas = crop_to_ratio(found[0], ratio) if ratio else found[0]
+        body = place_photo(canvas, refs[0]["data"]) if keep_photo else _to_jpeg(canvas)
         meta = context.store(body, "image/jpeg", f"generated-{len(context.image_ids) + 1}.jpg")
     except Exception as exc:
         message = str(exc) if type(exc).__name__ in _SAFE_STORE_ERRORS else "生成画像を保存できませんでした。"
