@@ -169,3 +169,42 @@ def test_failed_task_update_deletes_unreferenced_blob(durable):
     with pytest.raises(tasks.TaskStorageError):
         service.store_generated(attachments.normalize(picture(), 'image/png'), 'g.jpg', 'lease-1')
     assert len(durable.puts) == 1 and len(deleted) == 1
+
+
+def test_single_image_request_skips_html_and_the_text_model(monkeypatch):
+    prompts = image_api(monkeypatch, gemini_image(picture(size=(64, 36))))
+    agent, requests = agent_requesting()
+    web.app.dependency_overrides[web.get_agent] = lambda: agent
+    client = TestClient(web.app)
+    sid = create(client)
+    result = chat(client, sid, 'サイケデリックなアートの自己紹介スライドを1枚の画像で作って。HTMLにしないで')
+    assert result['status'] == 'completed' and requests == [] and len(prompts) == 1
+    assert prompts[0]['config'].image_config.aspect_ratio == '16:9'
+    assert 'HTML' not in result['messages'][-1]['content'] and not result.get('artifacts')
+    assert_visible_generated_image(client, sid, result)
+
+
+def test_attached_photo_is_composited_without_redrawing(monkeypatch):
+    from PIL import Image
+    import io
+    prompts = image_api(monkeypatch, gemini_image(picture(size=(320, 180), color='blue')))
+    stored = []
+    photo = picture(size=(60, 80), color='red')
+    with image_generation.generation_context(lambda body, mime, name: stored.append(body) or {'id': 'x', 'width': 1, 'height': 1}):
+        with image_generation.references([{'data': photo, 'mime_type': 'image/png'}], keep_photo=True):
+            result = image_generation.generate_image('自己紹介スライド')
+    assert result['status'] == 'success' and result['photo_kept'] is True
+    assert isinstance(prompts[0]['contents'], str) and '本物の写真' in prompts[0]['contents']
+    with Image.open(io.BytesIO(stored[0])) as out:
+        assert out.size == (320, 180)
+        red, blue = out.convert('RGB').getpixel((50, 90)), out.convert('RGB').getpixel((280, 90))
+    assert red[0] > 200 and red[2] < 60 and blue[2] > 200 and blue[0] < 60
+
+
+def test_attached_photo_is_sent_as_reference_when_not_kept(monkeypatch):
+    prompts = image_api(monkeypatch, gemini_image(picture()))
+    with image_generation.generation_context(lambda body, mime, name: {'id': 'x', 'width': 1, 'height': 1}):
+        with image_generation.references([{'data': picture(), 'mime_type': 'image/png'}]):
+            image_generation.generate_image('この写真の雰囲気で猫の絵')
+    parts = prompts[0]['contents']
+    assert isinstance(parts, list) and parts[1].inline_data.data

@@ -290,3 +290,28 @@ def test_explicit_html_request_in_generic_loop_keeps_the_html_tool():
     agent.run("https://example.com と https://example.org を比べてHTMLにして")
 
     assert "deploy_instant_website" in _declared(generator.call_args_list[0].kwargs["config"])
+
+
+@pytest.mark.parametrize("prompt", ["自己紹介スライドを画像にして", "一枚絵で出して", "スライドを作って。HTMLにしないで",
+                                    "サイケデリックなアートのスライドを作って", "イラストをベースにしたスライドを作って"])
+def test_image_requests_never_start_html(prompt):
+    from karry_agent.core import _is_html_request, _is_single_image_request
+    assert not _is_website_creation_request(prompt) and not _is_html_request(prompt)
+    assert _is_single_image_request(prompt)
+
+
+@pytest.mark.parametrize("prompt", ["HTMLスライドを作って、画像も入れて", "この画像を解析して", "猫の画像を3枚作って"])
+def test_explicit_html_analysis_and_many_images_are_not_single_image(prompt):
+    from karry_agent.core import _is_single_image_request
+    assert not _is_single_image_request(prompt)
+
+
+def test_keep_photo_request_with_attachment_goes_straight_to_one_image():
+    registry, prepare = registry_with_prepare()
+    generate = Mock(return_value={"status": "success", "image_id": "i", "photo_kept": True})
+    registry.register("generate_image", "image", {"type": "object", "properties": {"prompt": {"type": "string"}}}, generate)
+    client, generator = fake_client()
+    image = {"data": b"\xff\xd8photo", "mime_type": "image/jpeg"}
+    result = AgentCore(client=client, registry=registry).run("この本物の写真をそのまま使って自己紹介を作って", images=[image])
+    assert result.status == "completed" and "そのまま配置" in result.text
+    assert generate.call_count == 1 and prepare.call_count == 0 and generator.call_count == 0

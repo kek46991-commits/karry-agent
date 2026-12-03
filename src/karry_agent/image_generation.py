@@ -31,6 +31,14 @@ class GenerationContext:
 
 
 _CONTEXT: contextvars.ContextVar[GenerationContext | None] = contextvars.ContextVar("karry_image_generation", default=None)
+_REFERENCES: contextvars.ContextVar[tuple[tuple[dict[str, Any], ...], bool]] = contextvars.ContextVar(
+    "karry_image_references", default=((), False))
+PHOTO_SLOT_INSTRUCTION = (
+    "\n\nレイアウト指定: 画面の左側（幅の約40%）には、あとで本物の写真をそのまま貼り付けます。"
+    "そこには人物・顔・文字を描かず、写真が映える無地または控えめな装飾の空き領域にしてください。"
+    "タイトルや文章・装飾は右側にまとめてください。")
+_RATIO_RULES = (("16:9", ("スライド", "16:9", "横長", "プレゼン", "slide")), ("9:16", ("9:16", "縦長", "ストーリー")),
+                ("1:1", ("正方形", "1:1", "アイコン")))
 
 
 @contextlib.contextmanager
@@ -42,6 +50,44 @@ def generation_context(store: Store) -> Iterator[GenerationContext]:
         yield context
     finally:
         _CONTEXT.reset(token)
+
+
+@contextlib.contextmanager
+def references(images: list[dict[str, Any]] | None, keep_photo: bool = False) -> Iterator[None]:
+    """この実行で添付された画像を generate_image の参照にする。keep_photo=True なら1枚目を描き直さず合成する。"""
+    usable = tuple(image for image in images or () if isinstance(image.get("data"), bytes) and image["data"])
+    token = _REFERENCES.set((usable, keep_photo and bool(usable)))
+    try:
+        yield
+    finally:
+        _REFERENCES.reset(token)
+
+
+def aspect_ratio_for(text: str) -> str | None:
+    lowered = text.lower()
+    return next((ratio for ratio, words in _RATIO_RULES if any(word in lowered for word in words)), None)
+
+
+def place_photo(canvas: bytes, photo: bytes) -> bytes:
+    """生成した背景の左側に、添付写真を描き直さず（切り抜き・縮小のみで）白枠付きで配置する。"""
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(canvas)) as source:
+        background = source.convert("RGB")
+    with Image.open(io.BytesIO(photo)) as source:
+        picture = ImageOps.exif_transpose(source).convert("RGB")
+    width, height = background.size
+    box_h = int(height * 0.72)
+    box_w = min(int(box_h * 3 / 4), int(width * 0.36))
+    box_h = min(box_h, int(box_w * 4 / 3))
+    fitted = ImageOps.fit(picture, (box_w, box_h), Image.Resampling.LANCZOS, centering=(0.5, 0.4))
+    border = max(4, width // 160)
+    frame = Image.new("RGB", (box_w + 2 * border, box_h + 2 * border), "white")
+    frame.paste(fitted, (border, border))
+    background.paste(frame, (int(width * 0.06), (height - frame.height) // 2))
+    out = io.BytesIO()
+    background.save(out, format="JPEG", quality=95)
+    return out.getvalue()
 
 
 def generated_ids() -> list[str]:
@@ -127,8 +173,8 @@ def scene_image(prompt: str, aspect_ratio: str = "16:9") -> bytes | None:
         return None
 
 
-def generate_image(prompt: str) -> dict[str, Any]:
-    """プロンプトから画像を 1 枚生成し、タスクに保存してチャットに表示する。"""
+def generate_image(prompt: str, aspect_ratio: str | None = None) -> dict[str, Any]:
+    """プロンプトから画像を 1 枚生成し、タスクに保存してチャットに表示する。添付画像があれば参照する。"""
     text = prompt.strip() if isinstance(prompt, str) else ""
     if not text:
         return {"status": "error", "error": "生成したい画像の内容を指定してください。"}
@@ -140,13 +186,23 @@ def generate_image(prompt: str) -> dict[str, Any]:
 
     from google.genai import errors, types
 
+    refs, keep_photo = _REFERENCES.get()
+    ratio = aspect_ratio if aspect_ratio in {"16:9", "9:16", "1:1", "4:3", "3:4"} else aspect_ratio_for(text)
+    if keep_photo:
+        contents: Any = text[:MAX_PROMPT_CHARS - len(PHOTO_SLOT_INSTRUCTION)] + PHOTO_SLOT_INSTRUCTION
+    elif refs:
+        contents = [types.Part.from_text(text=text[:MAX_PROMPT_CHARS]),
+                    *[types.Part.from_bytes(data=image["data"], mime_type=image.get("mime_type") or "image/jpeg") for image in refs]]
+    else:
+        contents = text[:MAX_PROMPT_CHARS]
     try:
         client = _client()
         context.api_calls += 1
         response = client.models.generate_content(
             model=os.getenv("GEMINI_IMAGE_MODEL", DEFAULT_MODEL),
-            contents=text[:MAX_PROMPT_CHARS],
-            config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+            contents=contents,
+            config=types.GenerateContentConfig(response_modalities=["IMAGE"],
+                                               image_config=types.ImageConfig(aspect_ratio=ratio) if ratio else None),
         )
     except errors.APIError as exc:
         return _api_error(exc)
@@ -160,7 +216,7 @@ def generate_image(prompt: str) -> dict[str, Any]:
         return {"status": "error", "error": "画像が返されませんでした。安全フィルター等の可能性があります。内容を変えて再度依頼してください。",
                 "error_code": "output_missing"}
     try:
-        body = _to_jpeg(found[0])
+        body = place_photo(found[0], refs[0]["data"]) if keep_photo else _to_jpeg(found[0])
         meta = context.store(body, "image/jpeg", f"generated-{len(context.image_ids) + 1}.jpg")
     except Exception as exc:
         message = str(exc) if type(exc).__name__ in _SAFE_STORE_ERRORS else "生成画像を保存できませんでした。"
@@ -171,5 +227,7 @@ def generate_image(prompt: str) -> dict[str, Any]:
         "image_id": meta["id"],
         "width": meta["width"],
         "height": meta["height"],
-        "message": "画像を生成して保存しました。画像はこの回答に自動で表示されます。URL・ファイルパス・Markdown の画像リンクは書かないでください。",
+        "photo_kept": keep_photo,
+        "message": ("画像を生成して保存しました。" + ("添付写真は描き直さずそのまま配置しました。" if keep_photo else "")
+                    + "画像はこの回答に自動で表示されます。URL・ファイルパス・Markdown の画像リンクは書かないでください。"),
     }
