@@ -174,31 +174,117 @@ def list_workspace(path: str = ".", max_entries: int = 100) -> dict[str, Any]:
     return {"path": str(target), "entries": entries, "truncated": len(entries) >= max_entries}
 
 
-_ALLOWED_COMMANDS = {"pwd", "ls", "find", "grep", "cat", "git", "python", "python3"}
-_BLOCKED_TOKENS = {"-c", "--command", "sh", "bash", "zsh", "rm", "sudo", "curl", "wget"}
+# Dev-work command policy: no shell, cwd inside KARRY_WORKSPACE, scrubbed env,
+# bounded timeout/output. Not an OS sandbox; it stops accidents, not attackers.
+_READ_COMMANDS = {
+    "pwd", "ls", "find", "grep", "egrep", "fgrep", "rg", "cat", "head", "tail", "wc", "sort", "uniq", "cut",
+    "diff", "cmp", "comm", "file", "stat", "du", "df", "tree", "echo", "printf", "date", "which", "basename",
+    "dirname", "realpath", "readlink", "sha256sum", "sha1sum", "md5sum", "jq", "nl", "tr", "true", "false",
+}
+_FILE_COMMANDS = {"mkdir", "touch", "cp", "mv", "rm", "rmdir", "tar", "zip", "unzip", "gzip", "gunzip"}
+_DEV_COMMANDS = {"git", "python", "python3", "pip", "pip3", "node", "npm", "pytest", "ruff"}
+ALLOWED_COMMANDS = _READ_COMMANDS | _FILE_COMMANDS | _DEV_COMMANDS
+_BLOCKED_COMMANDS = {
+    "sh", "bash", "zsh", "dash", "fish", "sudo", "su", "doas", "curl", "wget", "ssh", "scp", "sftp", "nc", "ncat",
+    "telnet", "kill", "pkill", "killall", "shutdown", "reboot", "dd", "mkfs", "mount", "chown", "crontab", "env",
+}
+_SHELL_OPERATORS = (";", "|", "&", ">", "<", "`", "$(", "\n")
+_SECRET_NAME_RE = re.compile(r"(^|/)(\.env(\.[^/]*)?|token\.json|credentials\.json|client_secret[^/]*|id_rsa[^/]*|\.netrc)$")
+_SYSTEM_PATH_RE = re.compile(r"^(/proc|/sys|/dev/(?!null$))")
+_GIT_BLOCKED_SUBCOMMANDS = {"push", "clean", "config", "filter-branch", "filter-repo", "daemon", "credential"}
+_GIT_BLOCKED_OPTIONS = ("-c", "--config-env", "--exec-path", "--upload-pack", "--receive-pack", "--exec")
+_PIP_ALLOWED_SUBCOMMANDS = {"list", "show", "freeze", "check", "--version", "-V", "help"}
+_FIND_BLOCKED_OPTIONS = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf", "-fls"}
+_ALTERNATIVES = ("代替手段: ファイルの閲覧は read_file / browse_path / list_workspace、作成は write_file / append_text_file、"
+                 "Web の調査は web_search / fetch_and_summarize_url、Git の push・PR は run_git_command を使ってください。"
+                 "代替できない場合はこの手順を保留（skipped）にして次の手順へ進んでください。")
 
 
-def run_command(command: str, timeout: int = 10) -> dict[str, Any]:
-    """ワークスペース内の読み取り系コマンドだけを shell 無しで実行する。"""
+def command_timeout_limit() -> int:
+    try:
+        return max(1, min(600, int(os.getenv("KARRY_COMMAND_MAX_TIMEOUT", "120"))))
+    except ValueError:
+        return 120
+
+
+def _command_refusal(reason: str, error_type: str = "command_not_allowed") -> dict[str, Any]:
+    return {"status": "error", "error": f"command is not allowed: {reason}", "error_type": error_type,
+            "hint": _ALTERNATIVES, "allowed_commands": sorted(ALLOWED_COMMANDS)}
+
+
+def _command_policy_error(argv: list[str]) -> str | None:
+    """Reason the argv is refused, or None when it may run."""
+    name = os.path.basename(argv[0])
+    args = argv[1:]
+    if name in _BLOCKED_COMMANDS:
+        return f"{name} は安全のため実行できません"
+    if name not in ALLOWED_COMMANDS:
+        return f"{name} は許可リストにありません"
+    for arg in args:
+        value = arg.split("=", 1)[-1]
+        if _SYSTEM_PATH_RE.match(value) or _SECRET_NAME_RE.search(value):
+            return f"{arg} はシステム領域または秘密ファイルのため参照できません"
+    if name == "find" and _FIND_BLOCKED_OPTIONS.intersection(args):
+        return "find の -exec / -delete などは使えません（削除は rm を使ってください）"
+    if name == "git":
+        if any(arg == opt or arg.startswith(opt + "=") for arg in args for opt in _GIT_BLOCKED_OPTIONS) \
+                or any(arg.startswith("ext::") for arg in args):
+            return "git の設定上書き・外部コマンド実行オプションは使えません"
+        sub = next((arg for arg in args if not arg.startswith("-")), "")
+        if sub in _GIT_BLOCKED_SUBCOMMANDS:
+            return f"git {sub} はここでは実行できません（push は run_git_command を使ってください）"
+        if sub in {"reset", "checkout", "restore"} and any(arg in {"--hard", "--force", "-f", "."} for arg in args):
+            return f"git {sub} の破棄系オプションは作業内容を失うため使えません"
+    if name in {"pip", "pip3"} and (not args or args[0] not in _PIP_ALLOWED_SUBCOMMANDS):
+        return "pip は list / show / freeze / check だけ使えます（install はサーバー環境を壊すため不可）"
+    if name in _FILE_COMMANDS:
+        root = _safe_path(".")
+        targets = [arg for arg in args if not arg.startswith("-")]
+        if name in {"rm", "rmdir", "mv", "cp", "mkdir", "touch"} and not targets:
+            return f"{name} には対象パスが必要です"
+        for arg in targets:
+            try:
+                target = _safe_path(arg)
+            except PermissionError:
+                return f"{arg} はワークスペース外なので変更できません"
+            if name in {"rm", "rmdir", "mv"} and target == root:
+                return "ワークスペース全体は削除・移動できません"
+    return None
+
+
+def run_command(command: str, timeout: int = 30) -> dict[str, Any]:
+    """ワークスペース内で調査・ファイル操作・開発用コマンドを shell 無しで実行する。"""
     if not command.strip():
-        return {"error": "command is empty"}
-    if any(char in command for char in (";", "|", "&", ">", "<", "`", "\n")):
-        return {"error": "shell operators are not allowed"}
-    argv = shlex.split(command)
-    if not argv or argv[0] not in _ALLOWED_COMMANDS or any(token in _BLOCKED_TOKENS for token in argv):
-        return {"error": "command is not in the read-only allowlist"}
-    if not 1 <= timeout <= 30:
-        return {"error": "timeout must be between 1 and 30 seconds"}
-    completed = subprocess.run(
-        argv,
-        cwd=_safe_path("."),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-        shell=False,
-        env={"PATH": os.getenv("PATH", ""), "LANG": "C.UTF-8"},
-    )
+        return {"status": "error", "error": "command is empty", "error_type": "invalid_command"}
+    if any(op in command for op in _SHELL_OPERATORS):
+        return _command_refusal("shell operators (; | & > < ` $( and newlines) are not supported; run one command per call")
+    try:
+        argv = shlex.split(command)
+    except ValueError as exc:
+        return {"status": "error", "error": f"command could not be parsed: {exc}", "error_type": "invalid_command"}
+    limit = command_timeout_limit()
+    if not isinstance(timeout, int) or not 1 <= timeout <= limit:
+        return {"status": "error", "error": f"timeout must be between 1 and {limit} seconds", "error_type": "invalid_command"}
+    reason = _command_policy_error(argv) if argv else "command is empty"
+    if reason:
+        return _command_refusal(reason)
+    try:
+        completed = subprocess.run(
+            argv,
+            cwd=_safe_path("."),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            shell=False,
+            env={"PATH": os.getenv("PATH", ""), "LANG": "C.UTF-8", "HOME": str(_safe_path("."))},
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "command": command, "error": f"command timed out after {timeout} seconds",
+                "error_type": "timeout", "hint": "処理を小さく分けるか timeout を延ばしてください（上限 " + str(limit) + " 秒）。"}
+    except FileNotFoundError:
+        return {"status": "error", "command": command, "error": f"command not found: {argv[0]}",
+                "error_type": "not_found", "hint": _ALTERNATIVES}
     return {
         "command": command,
         "returncode": completed.returncode,
@@ -215,21 +301,26 @@ def run_local_script(path: str, args: list[str] | None = None, timeout: int = 30
         return {"error": str(exc)}
     if script.suffix != ".py" or not script.is_file():
         return {"error": "only an existing .py script inside the workspace can be executed"}
-    if not 1 <= timeout <= 30:
-        return {"error": "timeout must be between 1 and 30 seconds"}
+    limit = command_timeout_limit()
+    if not 1 <= timeout <= limit:
+        return {"error": f"timeout must be between 1 and {limit} seconds"}
     script_args = [str(value) for value in (args or [])]
     if any(any(char in value for char in (";", "|", "&", ">", "<", "`", "\n")) for value in script_args):
         return {"error": "shell operators are not allowed in script arguments"}
-    completed = subprocess.run(
-        ["python3", str(script), *script_args],
-        cwd=script.parent,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-        shell=False,
-        env={"PATH": os.getenv("PATH", ""), "LANG": "C.UTF-8"},
-    )
+    try:
+        completed = subprocess.run(
+            ["python3", str(script), *script_args],
+            cwd=script.parent,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            shell=False,
+            env={"PATH": os.getenv("PATH", ""), "LANG": "C.UTF-8"},
+        )
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "script": str(script), "error": f"script timed out after {timeout} seconds",
+                "error_type": "timeout", "hint": "処理を小さく分けるか timeout を延ばしてください（上限 " + str(limit) + " 秒）。"}
     return {
         "script": str(script),
         "returncode": completed.returncode,
@@ -558,7 +649,7 @@ def build_default_registry() -> ToolRegistry:
     registry.register("browse_path", "ワークスペース内のファイルまたはディレクトリを閲覧する", {"type": "object", "properties": {"path": string_param, "max_entries": {"type": "integer", "minimum": 1, "maximum": 500}}, "required": []}, browse_path)
     registry.register("append_text_file", "ワークスペース内の UTF-8 テキストファイルへ追記する", {"type": "object", "properties": {"path": string_param, "content": string_param}, "required": ["path", "content"]}, append_text_file)
     registry.register("list_workspace", "ワークスペース内のファイル一覧を取得する", {"type": "object", "properties": {"path": string_param, "max_entries": {"type": "integer", "minimum": 1, "maximum": 500}}, "required": []}, list_workspace)
-    registry.register("run_command", "ワークスペース内で安全な読み取り系コマンドを実行する", {"type": "object", "properties": {"command": string_param, "timeout": {"type": "integer", "minimum": 1, "maximum": 30}}, "required": ["command"]}, run_command)
+    registry.register("run_command", "ワークスペース内で調査・確認・ファイル操作・開発用のコマンドを1つ実行する（shell無し。ls/grep/cat/find/mkdir/cp/mv/rm/git/python/pytest等。パイプ・リダイレクト・sudo・curl・git push・pip install は不可。拒否時は hint の代替手段を使う）", {"type": "object", "properties": {"command": string_param, "timeout": {"type": "integer", "minimum": 1, "maximum": command_timeout_limit()}}, "required": ["command"]}, run_command)
     registry.register(
         "run_git_command",
         "安全なGit/GitHub操作。自由形式のshell文字列は受け取らず、version/status/remotes/branch_info/initialize/add_remote/create_branch/stage/review/commit/push/create_prから選択。main直push・force push・git add .・既存origin置換を拒否し、秘密パスはstageしない",
@@ -603,7 +694,7 @@ def build_default_registry() -> ToolRegistry:
         },
         run_github_repository,
     )
-    registry.register("run_local_script", "ワークスペース内の Python スクリプトを実行する", {"type": "object", "properties": {"path": string_param, "args": {"type": "array", "items": string_param}, "timeout": {"type": "integer", "minimum": 1, "maximum": 30}}, "required": ["path"]}, run_local_script)
+    registry.register("run_local_script", "ワークスペース内の Python スクリプトを実行する", {"type": "object", "properties": {"path": string_param, "args": {"type": "array", "items": string_param}, "timeout": {"type": "integer", "minimum": 1, "maximum": command_timeout_limit()}}, "required": ["path"]}, run_local_script)
     registry.register("web_search", "Web を検索し、概要と URL を返す", {"type": "object", "properties": {"query": string_param, "max_results": {"type": "integer", "minimum": 1, "maximum": 10}}, "required": ["query"]}, web_search)
     registry.register("fetch_and_summarize_url", "公開URLのページを1回取得し、タイトル・本文3000文字・見出し・構造を抽出する。URLの解析・改善提案は検索や再取得を繰り返さずこの結果から回答する", {"type": "object", "properties": {"url": string_param}, "required": ["url"]}, fetch_and_summarize_url)
     registry.register("deploy_instant_website", "HTML成果物の即時URL公開を準備する。生成HTML全文・公開先・persistenceを提示し所有者が確認後に公開する。既定は管理者設定済みR2/S3への永続保存。Git push不要。設定不足時はエラー。localの明示一時モードは再起動で消える", {"type": "object", "properties": {"html_content": string_param, "filename": string_param}, "required": ["html_content"]}, prepare_instant_website)

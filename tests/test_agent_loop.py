@@ -79,12 +79,12 @@ def test_failed_step_gets_feedback_and_retry_succeeds():
     assert "[自動検証]" in texts(models.calls[1]) and "file exists" in texts(models.calls[1])
 
 
-def test_two_consecutive_failures_stop_with_report():
+def test_same_failure_three_times_stops_with_report():
     core, _ = agent([response(part_call("update_plan", PLAN), part_call("work", {}))],
                     tool=lambda value="": {"status": "error", "error": "permission denied"})
     result = core.run("作業して")
-    assert result.status == "limit_reached" and result.steps == 2
-    assert "失敗が2回続いた" in result.text and "止まった箇所" in result.text and "permission denied" in result.text
+    assert result.status == "limit_reached" and result.steps == 3
+    assert "同じエラーが3回続いた" in result.text and "途中で発生した問題" in result.text and "止まった箇所" in result.text and "permission denied" in result.text
     assert "未完了: 作成" in result.text and "次にどうすれば" in result.text
 
 
@@ -148,9 +148,34 @@ def test_same_error_signature_counts_and_success_resets():
 def test_limits_from_env(monkeypatch):
     monkeypatch.setenv("KARRY_LOOP_MAX_STEPS", "999")
     monkeypatch.setenv("KARRY_LOOP_TIMEOUT_SECONDS", "bad")
-    assert LoopLimits.from_env() == LoopLimits(200, 2, 300.0)
+    assert LoopLimits.from_env() == LoopLimits(200, 5, 300.0, 3)
     monkeypatch.delenv("KARRY_LOOP_MAX_STEPS")
     assert LoopLimits.from_env().max_steps == 100
+
+
+def test_different_failures_continue_until_consecutive_cap():
+    errors = iter(f"error {i}" for i in range(100))
+    core, _ = agent([response(part_call("work", {}))], tool=lambda value="": {"status": "error", "error": next(errors)})
+    result = core.run("作業して")
+    assert result.status == "limit_reached" and result.steps == 5
+    assert "失敗が5回続いた" in result.text and "error 0" in result.text
+
+
+def test_refused_command_is_recorded_and_work_continues_to_next_step():
+    plan = {"goal": "調べてまとめる", "steps": [{"title": "curlで取得", "status": "in_progress"}, {"title": "まとめ", "status": "pending"}]}
+    skipped = {"goal": "調べてまとめる", "steps": [{"title": "curlで取得", "status": "skipped"}, {"title": "まとめ", "status": "done"}]}
+    outcomes = iter([{"status": "error", "error": "command is not allowed: curl", "hint": "web_search を使う"}, {"status": "ok"}])
+    core, models = agent([
+        response(part_call("update_plan", plan), part_call("work", {"value": "curl"})),
+        response(part_call("work", {"value": "search"})),
+        response(part_call("update_plan", skipped)),
+        response(part_text("まとめました")),
+    ], tool=lambda value="": next(outcomes))
+    result = core.run("調べて")
+    assert result.status == "completed" and result.text.startswith("まとめました")
+    feedback = texts(models.calls[1])
+    assert "web_search を使う" in feedback and "skipped" in feedback
+    assert "保留した手順: curlで取得" in result.text and "command is not allowed: curl" in result.text
 
 
 class ProgressAgent:
@@ -172,4 +197,4 @@ def test_chat_stream_sends_live_progress_before_completed():
 def test_safety_refusals_are_not_worked_around():
     problems = verify_call("write_file", {"path": "a.py", "content": "x = 1\n"},
                            {"status": "error", "error": "refusing to overwrite existing file; ask the user first"})
-    assert "回避せずユーザーに確認" in problems[0]
+    assert "別手段で強行せず" in problems[0]

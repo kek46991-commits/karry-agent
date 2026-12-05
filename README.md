@@ -133,7 +133,7 @@ print(AGENT_TOOLS)
 GEMINI_API_KEY="..." python3 -m karry_agent.cli "README.md の概要を説明してください"
 ```
 
-エージェントはモデルの Function Call に応じて、ファイル読み書き、Web 検索、画像生成モック、現在日時取得、安全な読み取り系コマンドを実行します。コマンドは shell を経由せず、allowlist とワークスペース制限を適用します。実 API を使うテストは、課金・レート制限を避けるため既定ではスキップされます。
+エージェントはモデルの Function Call に応じて、ファイル読み書き、Web 検索、画像生成モック、現在日時取得、調査・ファイル操作・開発用コマンド（ls/grep/mkdir/cp/rm/git/python/pytest など）を実行します。コマンドは shell を経由せず、許可リスト・ワークスペース制限・タイムアウトを適用し、拒否時は理由と代替手段を返します（[docs/long-run.md](docs/long-run.md#command-policy-toolsrun_command)）。実 API を使うテストは、課金・レート制限を避けるため既定ではスキップされます。
 
 Phase 11 では各ツール呼び出しを `AgentResult.trace` に記録します。トレースには Action 名、引数、Observation、実行時間が含まれます。`run_local_script` はワークスペース内の既存 `.py` ファイルだけを `shell=False` で実行し、引数・タイムアウト・出力サイズを制限します。
 
@@ -147,7 +147,7 @@ Phase 16 の FastAPI では `/chat` がセッション履歴を保持し、`/run
 
 ### URL解析の短縮経路
 
-単独URLまたは単一ページの解析・要約・改善提案依頼は、`fetch_and_summarize_url`を1回実行し、抽出済みタイトル・本文3000文字・見出し・構造からツールなしのモデル生成で回答します。正常時は2ステップ・1ツール実行、通常1モデル呼び出しです。一般ループは1タスク最大100ステップ・連続失敗2回・300秒で安全停止します（`KARRY_LOOP_*`で変更可、`KARRY_MAX_TOOL_STEPS`は1～200）（長時間実行は [docs/long-run.md](docs/long-run.md)）。取得失敗・JavaScriptページの制約や複合依頼の扱いは [docs/fast-url-analysis.md](docs/fast-url-analysis.md) を参照してください。
+単独URLまたは単一ページの解析・要約・改善提案依頼は、`fetch_and_summarize_url`を1回実行し、抽出済みタイトル・本文3000文字・見出し・構造からツールなしのモデル生成で回答します。正常時は2ステップ・1ツール実行、通常1モデル呼び出しです。一般ループは1タスク最大100ステップ・連続失敗5回・同じエラー3回連続・300秒で安全停止します（エラーや拒否は記録して代替手段か次の手順へ進みます）（`KARRY_LOOP_*`で変更可、`KARRY_MAX_TOOL_STEPS`は1～200）（長時間実行は [docs/long-run.md](docs/long-run.md)）。取得失敗・JavaScriptページの制約や複合依頼の扱いは [docs/fast-url-analysis.md](docs/fast-url-analysis.md) を参照してください。
 
 ### 長時間・低コストの自律実行
 
