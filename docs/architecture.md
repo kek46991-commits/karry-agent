@@ -39,7 +39,7 @@ MultiAgentOrchestrator
 - `ToolRegistry.register(name, description, parameters, handler)` — ツール登録
 - `ToolRegistry.execute(name, args)` — 例外を構造化エラーへ変換して実行
 - ファイル操作は `KARRY_WORKSPACE` 配下に限定
-- コマンド／スクリプトは `shell=False`、allowlist、タイムアウト、出力上限を適用
+- コマンド／スクリプトは `shell=False`、開発用の許可リスト、ワークスペース外変更の拒否、タイムアウト、出力上限を適用
 
 ### `karry_agent.orchestrator`
 
