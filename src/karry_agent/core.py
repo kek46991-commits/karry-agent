@@ -54,6 +54,7 @@ WebページのURL解析にはfetch_and_summarize_urlを優先し、その本文
 ユーザーが「HTMLにして」「スライドを作って」「Webページを作成して」などと明示的に依頼したときだけ、完全なHTMLを生成してdeploy_instant_websiteで公開準備をしてください。write_fileだけでURLを作成・公開したと説明したり、未確認のURLを案内したりしないでください。
 画像の生成を頼まれたらgenerate_imageを使ってください。「画像にして」「絵にして」「一枚絵で」「HTMLにしないで」や、アート・イラストとしての出力を求められたら、HTML・コード・ファイルは作らずgenerate_imageだけを使い、完成した1枚の画像で返答してください。添付写真は自動で参照され、「本物の写真をそのまま使って」と頼まれた場合は描き直さずに合成されます。生成画像はチャットの回答に自動で表示されるため、ファイル名・URL・Markdownの画像リンクを書かないでください。
 公開確認前のURLや、ツール結果で存在を確認していないURLを、閲覧できるものとして案内しないでください。
+作成したHTMLの外部公開（URL発行）は、ユーザーが「公開して」「URLにして」「Webに出して」と明示したときだけシステムが自動で行います。それ以外では公開しないでください。
 """
 
 SYSTEM_INSTRUCTION += "\n" + GITHUB_AUTO_SYNC_SYSTEM_PROMPT
@@ -182,6 +183,24 @@ _MANY_IMAGES_RE = re.compile(r"(?:[2-9２-９]|[二三四五六七八九]|複数
 _KEEP_PHOTO_RE = re.compile(r"本物の写真|実際の写真|元の写真|写真(?:を|は)?そのまま|そのまま(?:の)?写真|写真を(?:使|入れ|貼|配置|載せ|合成)|加工(?:せず|しない)|\breal\s+photo|\bas[- ]is\b", re.IGNORECASE)
 SINGLE_IMAGE_STYLE = ("\n\n出力: すべての要素を1画面に凝縮した、高精細な1枚の静止画（アート風の1枚画像）にしてください。"
                       "HTML・コード・URL・ブラウザ画面やウィンドウ枠は描かないでください。文字は大きく読みやすく、日本語は正確に書いてください。")
+
+
+_PUBLISH_RE = re.compile(
+    r"(?<!非)公開(?:して|する|したい|しよう|しといて|しておいて|お願い|まで|を?お願い)|URL(?:に|化)(?:して|する)|URLを?(?:発行|出して|ください|ちょうだい|教えて)"
+    r"|(?:Web|ウェブ|ネット|インターネット)(?:上)?に(?:出|上げ|載せ|公開)|デプロイ|\bpublish\b|\bdeploy\b|\bgo\s+live\b",
+    re.IGNORECASE)
+_QUOTED_RE = re.compile(r"「[^」]*」|『[^』]*』|\"[^\"]*\"|“[^”]*”|'[^']*'")
+_PUBLISH_META_RE = re.compile(r"翻訳|英語で|英訳|意味|とは|何と言|なんて言|言い方|使い方|方法|手順|やり方|どうやって|どうすれば|仕組み|できますか|できる？|\b(?:how|what|translate|meaning)\b", re.IGNORECASE)
+_NO_PUBLISH_RE = re.compile(r"公開(?:は|を)?(?:しない|しなくて|しなく|不要|せず|しません|やめ|待って|まだ)|URL(?:は|を)?(?:不要|いらない)|\b(?:don't|do\s+not)\s+publish\b", re.IGNORECASE)
+
+
+def is_publish_request(prompt: str) -> bool:
+    """「公開して」「URLにして」など、作成したHTMLの外部公開を明示した依頼か。"""
+    text = prompt or ""
+    if _PUBLISH_META_RE.search(text):
+        return False
+    unquoted = _QUOTED_RE.sub("", text)
+    return bool(_PUBLISH_RE.search(unquoted)) and not _NO_PUBLISH_RE.search(unquoted)
 
 
 def _is_image_request(prompt: str) -> bool:

@@ -33,6 +33,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, model_vali
 from karry_agent.calendar_secrets import calendar_secret_status
 from karry_agent import agent_loop
 from karry_agent.core import AgentCore, AgentMetrics, AgentResult, gemini_status as _gemini_status
+from karry_agent.core import _is_html_request, is_publish_request
 from karry_agent.memory import ConversationMemory
 from karry_agent.privacy import PrivateModeSession, has_passphrase
 from karry_agent.tools import add_calendar_event, build_default_registry
@@ -976,6 +977,9 @@ def _execute_locked(request: RunRequest, agent: AgentCore | None, images: list[d
         if images and _calendar_confirmation(request.prompt) and session_id in _PENDING_CALENDAR:
             raise ValueError("予定確認時は画像の添付を外してください。")
         result = _pending_calendar_result(session_id, request.prompt)
+        publish = not private_mode and is_publish_request(request.prompt)
+        if result is None and publish and not _is_html_request(request.prompt):
+            result = _publish_latest_website(session_id)
         if result is None and not private_mode and _chat_video_request(request.prompt):
             result = chat_video.run(_VIDEO_ROUTER.start_autopilot, session_id, request.prompt, images, request.request_id,
                                     talking=request.video_talking, duration_seconds=request.video_seconds)
@@ -994,6 +998,13 @@ def _execute_locked(request: RunRequest, agent: AgentCore | None, images: list[d
         raise HTTPException(status_code=500, detail="agent execution failed") from exc
     _remember_calendar_preview(session_id, result)
     artifacts = _remember_website_previews(session_id, result)
+    if publish and artifacts and _is_html_request(request.prompt):
+        meta = artifacts[-1]
+        published = _publish_artifact(session_id, _session_website_records(session_id)[meta['artifact_id']])
+        if published.get('success'):
+            meta.update(state='published', public_url=published['public_url'])
+            result.status = 'completed'
+        result.text = f"{result.text}\n\n{_publication_text(published)}"
     generated = image_generation.generated_ids()
     if memory:
         with _STATE_LOCK:
@@ -1765,21 +1776,66 @@ def execute_agent_tool(request: ToolRequest) -> dict[str, Any]:
 
 @app.post("/api/agent/websites/confirm", dependencies=[Depends(require_tool_auth)])
 def confirm_website(request: InstantWebsiteConfirmation) -> dict[str, Any]:
+    return _confirm_publication(request.approval_id, request.sha256, request.confirmed)
+
+
+def _confirm_publication(approval_id: str, sha256: str, confirmed: bool) -> dict[str, Any]:
     with _STATE_LOCK:
-        owner = _SESSION_APPROVALS.get(request.approval_id)
-    if request.confirmed and owner and owner[1] > time.monotonic() and task_persistence.mode() == "s3":
+        owner = _SESSION_APPROVALS.get(approval_id)
+    if confirmed and owner and owner[1] > time.monotonic() and task_persistence.mode() == "s3":
         with instant_website._LOCK:
-            plan = instant_website._PENDING.get(request.approval_id)
-            plan = dict(plan) if plan and plan["sha256"] == request.sha256 and plan["expires"] > time.monotonic() else None
+            plan = instant_website._PENDING.get(approval_id)
+            plan = dict(plan) if plan and plan["sha256"] == sha256 and plan["expires"] > time.monotonic() else None
         if plan:
             task_persistence.repository().stage_publication(owner[0], plan)
-    result = instant_website.confirm_instant_website(request.approval_id, request.sha256, request.confirmed)
+    result = instant_website.confirm_instant_website(approval_id, sha256, confirmed)
     if owner and owner[1] > time.monotonic():
         _remember_published_website(owner[0], result)
     with _STATE_LOCK:
-        if result.get("status") in {"published", "cancelled"} or request.approval_id not in instant_website._PENDING:
-            _SESSION_APPROVALS.pop(request.approval_id, None)
+        if result.get("status") in {"published", "cancelled"} or approval_id not in instant_website._PENDING:
+            _SESSION_APPROVALS.pop(approval_id, None)
     return result
+
+
+def _session_website_records(session_id: str) -> dict[str, dict]:
+    if task_persistence.mode() == 's3':
+        document = task_persistence.repository().reconcile(session_id, _verify_publication)
+        return website_artifacts.verified_document(document).get('website_artifacts', {})
+    with website_artifacts.LOCK:
+        records = dict(website_artifacts.MEMORY.get(session_id, {}))
+    return website_artifacts.verified_document({'website_artifacts': records}).get('website_artifacts', {})
+
+
+def _publish_artifact(session_id: str, row: dict) -> dict[str, Any]:
+    """The owner asked in chat to publish: confirm this saved draft exactly as previewed."""
+    if row['state'] == 'published':
+        return {'success': True, 'status': 'published', 'public_url': row['plan']['public_url'], 'already_published': True}
+    if row['state'] != 'draft':
+        return {'success': False, 'status': 'error', 'error': '公開ファイルの実体を確認できません。もう一度HTMLを作成してから公開してください。'}
+    prepared = instant_website.prepare_plan(row['plan'])
+    if not prepared.get('confirmation_required'):
+        return prepared
+    with _STATE_LOCK:
+        _SESSION_APPROVALS[prepared['approval_id']] = (session_id, time.monotonic() + instant_website.APPROVAL_TTL)
+    return _confirm_publication(prepared['approval_id'], row['plan']['sha256'], True)
+
+
+def _publication_text(result: dict[str, Any]) -> str:
+    if not result.get('success'):
+        return f"公開できませんでした: {result.get('error') or '不明なエラー'}"
+    url = result['public_url']
+    head = 'このHTMLはすでに公開済みです。' if result.get('already_published') else '公開しました。'
+    note = '' if result.get('persistence', 'durable') == 'durable' else '\n※一時公開です。サーバーの再起動・再デプロイで消えます。'
+    return f"{head}ログインなしで誰でも見られます。\n{url}{note}"
+
+
+def _publish_latest_website(session_id: str) -> AgentResult:
+    records = _session_website_records(session_id)
+    if not records:
+        return AgentResult('公開できるHTMLがまだありません。先に「HTMLにして」「スライドを作って」などで作成してから「公開して」と送ってください。', 0, 0, status='failed')
+    row = max(records.values(), key=lambda item: item['created_at'])
+    result = _publish_artifact(session_id, row)
+    return AgentResult(_publication_text(result), 0, 0, status='completed' if result.get('success') else 'failed')
 
 
 def _website_record(artifact_id: str, session_id: str) -> dict:

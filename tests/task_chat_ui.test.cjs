@@ -838,3 +838,12 @@ test('video edit panel uploads a long video in parts and lists jobs',async()=>{
   assert.doesNotMatch($('videoEditList').textContent,/null|undefined|false/);
   s.dom.window.close();
 });
+
+test('agent replies turn https URLs into safe links; user text and other schemes stay plain',()=>{
+  const s=setup();
+  const el=s.win.addMessage('agent','公開しました。\nhttps://karry-agent-1.onrender.com/static/instant/site_x.html <img src=x onerror=alert(1)> javascript:alert(1)');
+  const links=[...el.querySelectorAll('a')];
+  assert.equal(links.length,1);assert.equal(links[0].getAttribute('href'),'https://karry-agent-1.onrender.com/static/instant/site_x.html');
+  assert.equal(links[0].getAttribute('rel'),'noopener noreferrer');assert.equal(el.querySelector('img'),null);
+  assert.equal(s.win.addMessage('user','https://example.com').querySelector('a'),null);s.dom.window.close();
+});
