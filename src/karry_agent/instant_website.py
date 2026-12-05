@@ -30,7 +30,7 @@ _PENDING: dict[str, dict[str, Any]] = {}
 # Sandbox without allow-same-origin gives inline scripts an opaque origin:
 # generated JS cannot read the chat application's storage or make same-origin API calls.
 PUBLIC_HEADERS = {
-    "Content-Security-Policy": "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https:; "
+    "Content-Security-Policy": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline' https:; "
         "style-src 'unsafe-inline' https:; img-src data: https:; font-src data: https:; "
         "connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",

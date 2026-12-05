@@ -157,3 +157,42 @@ def test_one_pending_slot_suffices_for_create_prepare_and_publish(env,prepared,m
     assert fresh['confirmation_required'] and fresh['approval_id']==meta['artifact_id'] and len(sites._PENDING)==1
     published=client.post('/api/agent/websites/confirm',headers=HEADERS,json={'approval_id':fresh['approval_id'],'sha256':meta['sha256'],'confirmed':True}).json()
     assert published['success'] and sites._PENDING=={}
+
+
+def test_chat_publish_command_publishes_latest_draft_without_login_or_noindex(env,prepared):
+    client,sid,result,meta,agent=prepared
+    reply=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'さっきのページを公開して'}).json()
+    url=meta['filename']
+    assert reply['status']=='completed' and '/static/instant/'+url in reply['response'] and 'https://' in reply['response']
+    assert agent.calls==1
+    page=client.get('/static/instant/'+url)
+    assert page.status_code==200 and page.text==HTML and 'x-robots-tag' not in page.headers
+    after=client.get('/api/sessions/'+sid,headers=HEADERS).json()
+    assert after['latest_url'].endswith('/static/instant/'+url) and after['artifacts'][0]['state']=='published'
+    again=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'URLにして'}).json()
+    assert 'すでに公開済み' in again['response'] and len(list(sites.INSTANT_DIR.glob('*.html')))==1
+
+
+def test_creating_and_publishing_in_one_message(env):
+    agent=Agent();web.app.dependency_overrides[web.get_agent]=lambda:agent
+    client=TestClient(web.app)
+    sid=client.post('/api/sessions',headers=HEADERS,json={}).json()['session_id']
+    reply=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'ホームページを作成して公開して'}).json()
+    assert reply['status']=='completed' and reply['artifacts'][0]['state']=='published'
+    assert reply['artifacts'][0]['public_url'] in reply['response']
+    assert client.get('/static/instant/'+reply['artifacts'][0]['filename']).text==HTML
+
+
+def test_normal_creation_and_no_draft_never_publish(env,prepared):
+    client,sid,result,meta,agent=prepared
+    assert not sites.INSTANT_DIR.exists() or not list(sites.INSTANT_DIR.glob('*.html'))
+    other=client.post('/api/sessions',headers=HEADERS,json={}).json()['session_id']
+    reply=client.post('/api/chat',headers=HEADERS,json={'session_id':other,'prompt':'公開して'}).json()
+    assert '公開できるHTMLがまだありません' in reply['response'] and agent.calls==1
+
+
+@pytest.mark.parametrize('prompt,expected',[('公開して',True),('URLにして',True),('Webに出して',True),('publish it',True),
+    ('公開しないで',False),('非公開のまま作って',False),('公開はまだ待って',False),('ホームページを作成して',False)])
+def test_publish_intent(prompt,expected):
+    from karry_agent.core import is_publish_request
+    assert is_publish_request(prompt) is expected
