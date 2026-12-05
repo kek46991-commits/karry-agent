@@ -189,13 +189,18 @@ _PUBLISH_RE = re.compile(
     r"(?<!非)公開(?:して|する|したい|しよう|しといて|しておいて|お願い|まで|を?お願い)|URL(?:に|化)(?:して|する)|URLを?(?:発行|出して|ください|ちょうだい|教えて)"
     r"|(?:Web|ウェブ|ネット|インターネット)(?:上)?に(?:出|上げ|載せ|公開)|デプロイ|\bpublish\b|\bdeploy\b|\bgo\s+live\b",
     re.IGNORECASE)
+_QUOTED_RE = re.compile(r"「[^」]*」|『[^』]*』|\"[^\"]*\"|“[^”]*”|'[^']*'")
+_PUBLISH_META_RE = re.compile(r"翻訳|英語で|英訳|意味|とは|何と言|なんて言|言い方|使い方|方法|手順|やり方|どうやって|どうすれば|仕組み|できますか|できる？|\b(?:how|what|translate|meaning)\b", re.IGNORECASE)
 _NO_PUBLISH_RE = re.compile(r"公開(?:は|を)?(?:しない|しなくて|しなく|不要|せず|しません|やめ|待って|まだ)|URL(?:は|を)?(?:不要|いらない)|\b(?:don't|do\s+not)\s+publish\b", re.IGNORECASE)
 
 
 def is_publish_request(prompt: str) -> bool:
     """「公開して」「URLにして」など、作成したHTMLの外部公開を明示した依頼か。"""
     text = prompt or ""
-    return bool(_PUBLISH_RE.search(text)) and not _NO_PUBLISH_RE.search(text)
+    if _PUBLISH_META_RE.search(text):
+        return False
+    unquoted = _QUOTED_RE.sub("", text)
+    return bool(_PUBLISH_RE.search(unquoted)) and not _NO_PUBLISH_RE.search(unquoted)
 
 
 def _is_image_request(prompt: str) -> bool:

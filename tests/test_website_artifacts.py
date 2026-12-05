@@ -192,7 +192,7 @@ def test_normal_creation_and_no_draft_never_publish(env,prepared):
 
 
 @pytest.mark.parametrize('prompt,expected',[('公開して',True),('URLにして',True),('Webに出して',True),('publish it',True),
-    ('公開しないで',False),('非公開のまま作って',False),('公開はまだ待って',False),('ホームページを作成して',False)])
+    ('公開しないで',False),('非公開のまま作って',False),('公開はまだ待って',False),('「公開して」は英語で何と言いますか？',False),('『公開して』と書いて',False),('どうやって公開するの？',False),('このHTMLを公開できますか',False),('ホームページを作成して',False)])
 def test_publish_intent(prompt,expected):
     from karry_agent.core import is_publish_request
     assert is_publish_request(prompt) is expected
