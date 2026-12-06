@@ -1,0 +1,172 @@
+"""OpenAI-compatible chat client (Groq by default) behind the ``client.models.generate_content`` interface.
+
+AgentCore and the JSON generators keep building google-genai ``types`` objects; this adapter
+translates them to ``/chat/completions`` and returns a response shaped like the genai one.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+from google.genai import errors, types
+
+DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_MODEL = "llama-3.3-70b-versatile"
+_PLACEHOLDERS = {"", "YOUR_GROQ_API_KEY", "YOUR_OPENAI_API_KEY"}
+_FINISH = {"length": "MAX_TOKENS", "stop": "STOP", "tool_calls": "STOP", "content_filter": "SAFETY"}
+
+
+def llm_api_key() -> str:
+    for name in ("GROQ_API_KEY", "OPENAI_API_KEY"):
+        key = os.getenv(name, "").strip()
+        if key not in _PLACEHOLDERS:
+            return key
+    return ""
+
+
+def llm_base_url() -> str:
+    return (os.getenv("OPENAI_BASE_URL") or os.getenv("GROQ_BASE_URL") or DEFAULT_BASE_URL).strip().rstrip("/")
+
+
+def llm_model() -> str:
+    return (os.getenv("LLM_MODEL") or os.getenv("GROQ_MODEL") or DEFAULT_MODEL).strip()
+
+
+def get_llm_client() -> "OpenAICompatibleClient | None":
+    """The OpenAI-compatible client when GROQ_API_KEY / OPENAI_API_KEY is set, else None (Gemini fallback)."""
+    key = llm_api_key()
+    return OpenAICompatibleClient(key) if key else None
+
+
+def model_for(client: Any) -> str:
+    return llm_model() if isinstance(client, OpenAICompatibleClient) else os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+
+
+def _dump(value: Any) -> Any:
+    return value.model_dump(exclude_none=True) if hasattr(value, "model_dump") else value
+
+
+def _text(parts: list[Any]) -> str:
+    return "".join(p.text for p in parts if isinstance(getattr(p, "text", None), str) and not getattr(p, "thought", False))
+
+
+def _messages(contents: Any, system: str | None) -> list[dict[str, Any]]:
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}] if system else []
+    if isinstance(contents, str):
+        return [*messages, {"role": "user", "content": contents}]
+    pending_ids: list[str] = []
+    for content in contents or []:
+        if isinstance(content, str):
+            messages.append({"role": "user", "content": content})
+            continue
+        if isinstance(content, types.Part):
+            content = types.Content(role="user", parts=[content])
+        parts = list(getattr(content, "parts", None) or [])
+        if getattr(content, "role", "user") == "model":
+            calls = [p.function_call for p in parts if getattr(p, "function_call", None)]
+            pending_ids = [call.id or f"call_{uuid.uuid4().hex[:12]}" for call in calls]
+            message: dict[str, Any] = {"role": "assistant", "content": _text(parts) or None}
+            if calls:
+                message["tool_calls"] = [{"id": call_id, "type": "function", "function": {
+                    "name": call.name, "arguments": json.dumps(call.args or {}, ensure_ascii=False, default=str)}}
+                    for call, call_id in zip(calls, pending_ids)]
+            messages.append(message)
+            continue
+        user_parts: list[dict[str, Any]] = []
+        for part in parts:
+            response = getattr(part, "function_response", None)
+            if response is not None:
+                call_id = response.id or (pending_ids.pop(0) if pending_ids else f"call_{uuid.uuid4().hex[:12]}")
+                if call_id in pending_ids:
+                    pending_ids.remove(call_id)
+                messages.append({"role": "tool", "tool_call_id": call_id,
+                                 "content": json.dumps(response.response, ensure_ascii=False, default=str)})
+            elif getattr(part, "inline_data", None) is not None:
+                data = base64.b64encode(part.inline_data.data).decode()
+                user_parts.append({"type": "image_url", "image_url": {"url": f"data:{part.inline_data.mime_type};base64,{data}"}})
+            elif isinstance(getattr(part, "text", None), str) and not getattr(part, "thought", False):
+                user_parts.append({"type": "text", "text": part.text})
+        if user_parts:
+            only_text = all(p["type"] == "text" for p in user_parts)
+            messages.append({"role": "user", "content": "".join(p["text"] for p in user_parts) if only_text else user_parts})
+    return messages
+
+
+def _tools(config: Any) -> list[dict[str, Any]]:
+    declarations = []
+    for tool in getattr(config, "tools", None) or []:
+        declarations.extend(getattr(tool, "function_declarations", None) or [])
+    out = []
+    for declaration in declarations:
+        d = _dump(declaration)
+        out.append({"type": "function", "function": {"name": d["name"], "description": d.get("description", ""),
+                    "parameters": d.get("parameters") or d.get("parameters_json_schema") or {"type": "object", "properties": {}}}})
+    return out
+
+
+class _Models:
+    def __init__(self, owner: "OpenAICompatibleClient") -> None:
+        self._owner = owner
+
+    def generate_content(self, *, model: str, contents: Any, config: Any = None) -> Any:
+        return self._owner.generate_content(model=model, contents=contents, config=config)
+
+
+class OpenAICompatibleClient:
+    def __init__(self, api_key: str, base_url: str | None = None, timeout_ms: int | None = None,
+                 http: httpx.Client | None = None) -> None:
+        from .core import gemini_timeout_ms
+        self.api_key = api_key
+        self.base_url = (base_url or llm_base_url()).rstrip("/")
+        self.timeout = (timeout_ms or gemini_timeout_ms()) / 1000
+        self.http = http or httpx.Client()
+        self.models = _Models(self)
+
+    def generate_content(self, *, model: str, contents: Any, config: Any = None) -> Any:
+        system = getattr(config, "system_instruction", None)
+        body: dict[str, Any] = {"model": model, "messages": _messages(contents, system if isinstance(system, str) else None)}
+        if getattr(config, "temperature", None) is not None:
+            body["temperature"] = config.temperature
+        if getattr(config, "max_output_tokens", None):
+            body["max_tokens"] = config.max_output_tokens
+        if tools := _tools(config):
+            body["tools"], body["tool_choice"] = tools, "auto"
+        if getattr(config, "response_mime_type", None) == "application/json":
+            body["response_format"] = {"type": "json_object"}
+        http_options = getattr(config, "http_options", None)
+        timeout = (http_options.timeout / 1000) if http_options is not None and http_options.timeout else self.timeout
+        response = self.http.post(f"{self.base_url}/chat/completions", json=body, timeout=timeout,
+                                  headers={"Authorization": f"Bearer {self.api_key}"})
+        if response.status_code >= 400:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {"error": {"message": response.text[:500]}}
+            raise errors.APIError(response.status_code, payload, response)
+        return self._response(response.json())
+
+    @staticmethod
+    def _response(data: dict[str, Any]) -> Any:
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        parts = [types.Part(text=message["content"])] if message.get("content") else []
+        for call in message.get("tool_calls") or []:
+            raw = call.get("function", {}).get("arguments") or "{}"
+            try:
+                args = json.loads(raw) if isinstance(raw, str) else raw
+            except ValueError:
+                args = {}
+            parts.append(types.Part(function_call=types.FunctionCall(
+                id=call.get("id"), name=call["function"]["name"], args=args if isinstance(args, dict) else {})))
+        usage = data.get("usage") or {}
+        return SimpleNamespace(
+            candidates=[SimpleNamespace(content=types.Content(role="model", parts=parts),
+                                        finish_reason=_FINISH.get(choice.get("finish_reason"), choice.get("finish_reason")))],
+            usage_metadata={"prompt_token_count": usage.get("prompt_tokens"), "candidates_token_count": usage.get("completion_tokens"),
+                            "total_token_count": usage.get("total_tokens")},
+            text=message.get("content") or "")

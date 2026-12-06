@@ -1,0 +1,92 @@
+import json
+
+import httpx
+from google.genai import types
+
+from karry_agent import llm_client
+from karry_agent.core import AgentCore
+from karry_agent.tools import ToolRegistry
+
+
+def _clear(monkeypatch):
+    for key in ("GROQ_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "GROQ_BASE_URL", "LLM_MODEL", "GROQ_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+
+
+def test_settings_default_to_groq_and_env_overrides(monkeypatch):
+    _clear(monkeypatch)
+    assert llm_client.get_llm_client() is None
+    monkeypatch.setenv("GROQ_API_KEY", "YOUR_GROQ_API_KEY")
+    assert llm_client.get_llm_client() is None
+    monkeypatch.setenv("GROQ_API_KEY", "k1")
+    client = llm_client.get_llm_client()
+    assert client.base_url == "https://api.groq.com/openai/v1" and client.api_key == "k1"
+    assert llm_client.model_for(client) == "llama-3.3-70b-versatile"
+    monkeypatch.delenv("GROQ_API_KEY")
+    monkeypatch.setenv("OPENAI_API_KEY", "k2")
+    monkeypatch.setenv("GROQ_BASE_URL", "http://groq-proxy/v1")
+    monkeypatch.setenv("GROQ_MODEL", "g-model")
+    assert llm_client.llm_base_url() == "http://groq-proxy/v1" and llm_client.llm_model() == "g-model"
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:11434/v1/")
+    monkeypatch.setenv("LLM_MODEL", "llama3")
+    client = llm_client.get_llm_client()
+    assert client.base_url == "http://localhost:11434/v1" and client.api_key == "k2"
+    assert llm_client.model_for(client) == "llama3"
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    assert llm_client.model_for(object()) == "gemini-3.5-flash"
+
+
+def _transport(replies, requests):
+    def handler(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json=replies.pop(0))
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_agent_core_tool_loop_over_openai_compatible_api(monkeypatch):
+    replies = [
+        {"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+            {"id": "call_1", "type": "function", "function": {"name": "echo", "arguments": '{"text": "hi"}'}}]}}],
+         "usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}},
+        {"choices": [{"finish_reason": "stop", "message": {"content": "完了: hi"}}],
+         "usage": {"prompt_tokens": 20, "completion_tokens": 3, "total_tokens": 23}},
+    ]
+    requests = []
+    client = llm_client.OpenAICompatibleClient("k", base_url="http://llm.test/v1", http=_transport(replies, requests))
+    registry = ToolRegistry()
+    registry.register("echo", "echo text", {"type": "object", "properties": {"text": {"type": "string"}}}, lambda text: {"echo": text})
+    agent = AgentCore(client=client, model_id="m", registry=registry, light_provider=None)
+    result = agent.run("echo hi")
+    assert result.text.startswith("完了: hi") and result.tool_calls == 1
+    assert result.metrics.total_tokens == 35
+    first, second = requests
+    assert first["model"] == "m" and first["messages"][0]["role"] == "system"
+    assert any(t["function"]["name"] == "echo" for t in first["tools"])
+    tool_message = next(m for m in second["messages"] if m["role"] == "tool")
+    assert tool_message["tool_call_id"] == "call_1" and json.loads(tool_message["content"]) == {"result": {"echo": "hi"}}
+    assistant = next(m for m in second["messages"] if m["role"] == "assistant")
+    assert assistant["tool_calls"][0]["function"]["name"] == "echo"
+
+
+def test_json_mode_images_and_http_errors():
+    requests = []
+    client = llm_client.OpenAICompatibleClient("k", base_url="http://llm.test/v1", http=_transport(
+        [{"choices": [{"finish_reason": "length", "message": {"content": '{"ok": true}'}}]}], requests))
+    config = types.GenerateContentConfig(temperature=0, response_mime_type="application/json", max_output_tokens=64)
+    contents = [types.Content(role="user", parts=[types.Part.from_text(text="Return JSON"),
+                                                 types.Part.from_bytes(data=b"img", mime_type="image/png")])]
+    response = client.models.generate_content(model="m", contents=contents, config=config)
+    assert json.loads(response.text) == {"ok": True} and response.candidates[0].finish_reason == "MAX_TOKENS"
+    body = requests[0]
+    assert body["response_format"] == {"type": "json_object"} and body["max_tokens"] == 64
+    assert body["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+    failing = llm_client.OpenAICompatibleClient("k", base_url="http://llm.test/v1", http=httpx.Client(
+        transport=httpx.MockTransport(lambda request: httpx.Response(429, json={"error": {"message": "rate"}}))))
+    from google.genai import errors
+    try:
+        failing.models.generate_content(model="m", contents="hi")
+    except errors.APIError as exc:
+        assert exc.code == 429
+    else:
+        raise AssertionError("expected APIError")
