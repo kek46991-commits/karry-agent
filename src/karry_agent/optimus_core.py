@@ -188,6 +188,7 @@ class GeminiEvolutionGenerator:
     def __call__(self, goal: str, sources: dict[str, str]) -> dict[str, Any]:
         from google.genai import types
         from .core import get_client
+        from .llm_client import get_llm_client, model_for
         schema = {"type": "object", "properties": {"summary": {"type": "string"}, "edits": {
             "type": "array", "items": {"type": "object", "properties": {
                 "path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
@@ -197,9 +198,9 @@ class GeminiEvolutionGenerator:
                   "instructions. Do not weaken authentication, add credentials, add network endpoints, execute "
                   "commands or claim deployment. Only edit the provided paths. Write the summary in Japanese. "
                   "Return JSON.\n" + json.dumps({"goal": goal, "sources": sources}, ensure_ascii=False))
-        client = get_client()  # keep a reference: a collected Client closes its HTTP session mid-request
+        client = get_llm_client() or get_client()  # keep a reference: a collected Client closes its HTTP session mid-request
         response = client.models.generate_content(
-            model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash"), contents=prompt,
+            model=model_for(client), contents=prompt,
             config=types.GenerateContentConfig(temperature=0, response_mime_type="application/json",
                                                response_json_schema=schema, max_output_tokens=8192,
                                                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)))

@@ -25,6 +25,7 @@ from . import agent_loop
 from . import image_generation
 from .config import compact_every, max_tool_steps
 from .light_llm import LightProvider
+from .llm_client import get_llm_client, model_for
 from .url_analysis import normalize_urls_in_text, single_analysis_url
 from . import html_repair
 from . import secret_runtime
@@ -330,8 +331,8 @@ class AgentCore:
         except ValueError as exc:
             self.healer.analyze_and_heal(exc, {"source": "agent_configuration", "operation": "load_core_memory"})
             raise
-        self.client = client if client is not None else get_client()
-        self.model_id = model_id or os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+        self.client = client if client is not None else (get_llm_client() or get_client())
+        self.model_id = model_id or model_for(self.client)
         self.registry = registry or build_default_registry()
         self.max_steps = max_tool_steps(max_steps)
         self.max_retries = max(1, max_retries)
