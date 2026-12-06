@@ -1,4 +1,4 @@
-"""Low-cost OpenAI-compatible providers (Groq / DeepSeek) for intermediate tool steps.
+"""Low-cost OpenAI-compatible providers (Groq / DeepSeek / local Ollama) for intermediate tool steps.
 
 Gemini keeps the first planning step and the final answer; repetitive in-between
 "which tool next?" decisions can be routed here to save Gemini quota.
@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 PROVIDERS: dict[str, dict[str, str]] = {
     "groq": {"base_url": "https://api.groq.com/openai/v1", "key_env": "GROQ_API_KEY", "model": "llama-3.3-70b-versatile"},
     "deepseek": {"base_url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY", "model": "deepseek-chat"},
+    "ollama": {"base_url": "http://localhost:11434/v1", "key_env": "OPENAI_API_KEY", "model": "llama3"},
 }
+OLLAMA_DUMMY_KEY = "ollama"
 _PLACEHOLDERS = {"", "YOUR_GROQ_API_KEY", "YOUR_DEEPSEEK_API_KEY"}
 
 
@@ -53,6 +55,10 @@ class LightProvider:
         if name not in PROVIDERS:
             logger.warning("Ignoring unknown KARRY_LIGHT_PROVIDER")
             return None
+        if name == "ollama":
+            return cls(name, os.getenv("OPENAI_API_KEY", "").strip() or OLLAMA_DUMMY_KEY,
+                       model=os.getenv("KARRY_LIGHT_MODEL") or os.getenv("LLM_MODEL") or None,
+                       base_url=os.getenv("OPENAI_BASE_URL") or None)
         key = os.getenv(PROVIDERS[name]["key_env"], "").strip()
         if key in _PLACEHOLDERS:
             logger.warning("KARRY_LIGHT_PROVIDER=%s is set but %s is empty; using Gemini only", name, PROVIDERS[name]["key_env"])

@@ -180,6 +180,18 @@ def test_light_provider_from_env(monkeypatch):
     assert AgentCore(client=client(0)).light_provider is None
 
 
+def test_ollama_provider_from_env(monkeypatch):
+    for key in ("OPENAI_BASE_URL", "OPENAI_API_KEY", "LLM_MODEL", "KARRY_LIGHT_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("KARRY_LIGHT_PROVIDER", "ollama")
+    provider = LightProvider.from_env()
+    assert (provider.base_url, provider.api_key, provider.model) == ("http://localhost:11434/v1", "ollama", "llama3")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://gpu-box:11434/v1/")
+    monkeypatch.setenv("LLM_MODEL", "qwen2.5")
+    provider = LightProvider.from_env()
+    assert (provider.base_url, provider.model) == ("http://gpu-box:11434/v1", "qwen2.5")
+
+
 @pytest.mark.parametrize("raw", ["-1", "201", "x"])
 def test_invalid_compact_every(raw, monkeypatch):
     monkeypatch.setenv("KARRY_COMPACT_EVERY", raw)
