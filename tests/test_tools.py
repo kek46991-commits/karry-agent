@@ -57,3 +57,26 @@ def test_weather_tool_is_registered():
     registry = build_default_registry()
     assert "get_weather" in registry.tools
     assert "location" in registry.tools["get_weather"].declaration["parameters"]["required"]
+
+
+def test_missing_workspace_root_is_created_without_directory_not_found(tmp_path, monkeypatch):
+    from karry_agent import agent_core
+    missing_root = tmp_path / "fresh-karry-workspace"
+    assert not missing_root.exists()
+    monkeypatch.setenv("KARRY_WORKSPACE", str(missing_root))
+
+    listed = tools.list_workspace(".")
+    assert "error" not in listed and listed["entries"] == []
+    assert missing_root.is_dir()
+
+    browsed = tools.browse_path(" . ")
+    assert "error" not in browsed and browsed["entries"] == []
+
+    dir_result = agent_core.list_dir(".")
+    assert dir_result["status"] == "success" and dir_result["items"] == []
+
+    created = tools.write_file("index.html", "<h1>Hello</h1>")
+    assert "error" not in created and (missing_root / "index.html").is_file()
+
+    cmd = tools.run_command("pwd")
+    assert cmd["returncode"] == 0 and str(missing_root.resolve()) in cmd["stdout"]

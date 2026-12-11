@@ -96,16 +96,26 @@ def generate_image_mock(prompt: str) -> str:
     return f"[Image Generated]: mock only for prompt '{prompt}'. No image file or URL was created."
 
 
-def _safe_path(path: str) -> Path:
-    root = Path(os.getenv("KARRY_WORKSPACE", os.getcwd())).resolve()
-    target = (root / path).resolve() if not Path(path).is_absolute() else Path(path).resolve()
+def _workspace_root(*, ensure_exists: bool = False) -> Path:
+    configured = (os.getenv("KARRY_WORKSPACE") or "").strip()
+    root = Path(configured).expanduser().resolve() if configured else Path(os.getcwd()).resolve()
+    if ensure_exists and not root.exists():
+        root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _safe_path(path: str, *, ensure_workspace: bool = False) -> Path:
+    root = _workspace_root(ensure_exists=ensure_workspace)
+    cleaned = (path or ".").strip() or "."
+    raw = Path(cleaned)
+    target = (root / raw).resolve() if not raw.is_absolute() else raw.resolve()
     if root not in target.parents and target != root:
         raise PermissionError("workspace 外のパスは操作できません")
     return target
 
 
 def read_file(path: str) -> dict[str, Any]:
-    target = _safe_path(path)
+    target = _safe_path(path, ensure_workspace=True)
     if not target.is_file():
         return {"error": "file not found", "path": str(target)}
     content = target.read_text(encoding="utf-8")
@@ -115,7 +125,7 @@ def read_file(path: str) -> dict[str, Any]:
 def browse_path(path: str = ".", max_entries: int = 100) -> dict[str, Any]:
     """ファイルまたはディレクトリを閲覧する。内容は UTF-8 の先頭だけ返す。"""
     try:
-        target = _safe_path(path)
+        target = _safe_path(path, ensure_workspace=True)
     except PermissionError as exc:
         return {"error": str(exc)}
     if target.is_file():
@@ -127,7 +137,7 @@ def browse_path(path: str = ".", max_entries: int = 100) -> dict[str, Any]:
 
 
 def write_file(path: str, content: str) -> dict[str, Any]:
-    target = _safe_path(path)
+    target = _safe_path(path, ensure_workspace=True)
     if target.exists():
         return {"error": "refusing to overwrite existing file; ask the user first", "path": str(target)}
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -138,7 +148,7 @@ def write_file(path: str, content: str) -> dict[str, Any]:
 def append_text_file(path: str, content: str) -> dict[str, Any]:
     """ワークスペース内の UTF-8 テキストファイルへ追記する。"""
     try:
-        target = _safe_path(path)
+        target = _safe_path(path, ensure_workspace=True)
     except PermissionError as exc:
         return {"error": str(exc)}
     if target.exists() and not target.is_file():
@@ -154,7 +164,7 @@ def append_text_file(path: str, content: str) -> dict[str, Any]:
 def list_workspace(path: str = ".", max_entries: int = 100) -> dict[str, Any]:
     """ワークスペース内のファイル一覧を返す（隠しファイルと秘密ファイルを除外）。"""
     try:
-        target = _safe_path(path)
+        target = _safe_path(path, ensure_workspace=True)
     except PermissionError as exc:
         return {"error": str(exc)}
     if not target.is_dir():
@@ -191,7 +201,7 @@ def run_command(command: str, timeout: int = 10) -> dict[str, Any]:
         return {"error": "timeout must be between 1 and 30 seconds"}
     completed = subprocess.run(
         argv,
-        cwd=_safe_path("."),
+        cwd=_safe_path(".", ensure_workspace=True),
         capture_output=True,
         text=True,
         timeout=timeout,

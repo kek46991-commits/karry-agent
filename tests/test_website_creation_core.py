@@ -54,7 +54,7 @@ def test_explicit_creation_generates_once_and_prepares_once_without_announcing_u
     result = AgentCore(client=client, registry=registry).run("ホームページを作成して")
 
     assert result.status == "needs_user_action"
-    assert result.text == "HTML作成済み。チャット内プレビューで確認できます。公開は確認後です。"
+    assert result.text == "HTML作成済み。チャット内プレビューで確認できます。まだ外部には公開されていません。\nこの内容で外部向けの公開URLを発行（公開）しますか？"
     assert result.steps == result.tool_calls == result.metrics.api_calls == result.metrics.tool_calls == 1
     assert generator.call_count == prepare.call_count == 1
     assert prepare.call_args.kwargs == {"html_content": HTML}
