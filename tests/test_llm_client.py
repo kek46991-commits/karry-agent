@@ -61,7 +61,8 @@ def test_agent_core_tool_loop_over_openai_compatible_api(monkeypatch):
     assert result.metrics.total_tokens == 35
     first, second = requests
     assert first["model"] == "m" and first["messages"][0]["role"] == "system"
-    assert any(t["function"]["name"] == "echo" for t in first["tools"])
+    echo_tool = next(t for t in first["tools"] if t["function"]["name"] == "echo")
+    assert echo_tool["function"]["parameters"] == {"type": "object", "properties": {"text": {"type": "string"}}}
     tool_message = next(m for m in second["messages"] if m["role"] == "tool")
     assert tool_message["tool_call_id"] == "call_1" and json.loads(tool_message["content"]) == {"result": {"echo": "hi"}}
     assistant = next(m for m in second["messages"] if m["role"] == "assistant")
@@ -90,3 +91,24 @@ def test_json_mode_images_and_http_errors():
         assert exc.code == 429
     else:
         raise AssertionError("expected APIError")
+
+
+def test_tool_schemas_are_standard_json_schema():
+    from karry_agent import agent_loop
+    from karry_agent.tools import build_default_registry
+
+    declarations = [tool.declaration for tool in build_default_registry().tools.values()] + [agent_loop.PLAN_DECLARATION]
+    tools = llm_client._tools(types.GenerateContentConfig(tools=[types.Tool(function_declarations=declarations)]))
+    valid = {"object", "string", "integer", "number", "boolean", "array", "null"}
+
+    def walk(schema):
+        assert schema["type"] in valid, schema
+        for prop in schema.get("properties", {}).values():
+            walk(prop)
+        if "items" in schema:
+            walk(schema["items"])
+
+    for tool in tools:
+        walk(tool["function"]["parameters"])
+    nullable = types.Schema(type=types.Type.STRING, nullable=True, min_length=1)
+    assert llm_client._json_schema(nullable.model_dump(exclude_none=True)) == {"type": ["string", "null"], "minLength": 1}

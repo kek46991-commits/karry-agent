@@ -97,6 +97,32 @@ def _messages(contents: Any, system: str | None) -> list[dict[str, Any]]:
     return messages
 
 
+_SCHEMA_KEYS = {"any_of": "anyOf", "min_items": "minItems", "max_items": "maxItems", "min_length": "minLength",
+                "max_length": "maxLength", "min_properties": "minProperties", "max_properties": "maxProperties"}
+
+
+def _json_schema(schema: Any) -> Any:
+    """Gemini Schema dump (``Type.OBJECT``, snake_case keys) -> standard JSON Schema for OpenAI-compatible APIs."""
+    if isinstance(schema, list):
+        return [_json_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "property_ordering":
+            continue
+        if key == "type":
+            value = str(getattr(value, "value", value)).lower()
+        elif key == "properties" and isinstance(value, dict):
+            value = {name: _json_schema(prop) for name, prop in value.items()}
+        elif key in {"items", "any_of"}:
+            value = _json_schema(value)
+        out[_SCHEMA_KEYS.get(key, key)] = value
+    if out.pop("nullable", False) and isinstance(out.get("type"), str):
+        out["type"] = [out["type"], "null"]
+    return out
+
+
 def _tools(config: Any) -> list[dict[str, Any]]:
     declarations = []
     for tool in getattr(config, "tools", None) or []:
@@ -105,7 +131,7 @@ def _tools(config: Any) -> list[dict[str, Any]]:
     for declaration in declarations:
         d = _dump(declaration)
         out.append({"type": "function", "function": {"name": d["name"], "description": d.get("description", ""),
-                    "parameters": d.get("parameters") or d.get("parameters_json_schema") or {"type": "object", "properties": {}}}})
+                    "parameters": _json_schema(d.get("parameters") or d.get("parameters_json_schema") or {"type": "object", "properties": {}})}})
     return out
 
 
