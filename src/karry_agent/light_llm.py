@@ -56,9 +56,11 @@ class LightProvider:
             logger.warning("Ignoring unknown KARRY_LIGHT_PROVIDER")
             return None
         if name == "ollama":
-            return cls(name, os.getenv("OPENAI_API_KEY", "").strip() or OLLAMA_DUMMY_KEY,
-                       model=os.getenv("KARRY_LIGHT_MODEL") or os.getenv("LLM_MODEL") or None,
-                       base_url=os.getenv("OPENAI_BASE_URL") or None)
+            from .llm_client import ollama_base_url
+            ollama_url = ollama_base_url() if os.getenv("OLLAMA_BASE_URL") or os.getenv("OLLAMA_HOST") else None
+            return cls(name, os.getenv("OLLAMA_API_KEY", "").strip() or os.getenv("OPENAI_API_KEY", "").strip() or OLLAMA_DUMMY_KEY,
+                       model=os.getenv("KARRY_LIGHT_MODEL") or os.getenv("OLLAMA_MODEL") or os.getenv("LLM_MODEL") or None,
+                       base_url=ollama_url or os.getenv("OPENAI_BASE_URL") or None)
         key = os.getenv(PROVIDERS[name]["key_env"], "").strip()
         if key in _PLACEHOLDERS:
             logger.warning("KARRY_LIGHT_PROVIDER=%s is set but %s is empty; using Gemini only", name, PROVIDERS[name]["key_env"])

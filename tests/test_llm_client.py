@@ -10,7 +10,8 @@ from karry_agent.tools import ToolRegistry
 
 
 def _clear(monkeypatch):
-    for key in ("GROQ_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "GROQ_BASE_URL", "LLM_MODEL", "GROQ_MODEL"):
+    for key in ("GROQ_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "GROQ_BASE_URL", "LLM_MODEL", "GROQ_MODEL", "LLM_PROVIDER",
+                "OLLAMA_BASE_URL", "OLLAMA_HOST", "OLLAMA_MODEL", "OLLAMA_API_KEY", "OLLAMA_TIMEOUT_MS", "LLM_FALLBACK"):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -149,3 +150,67 @@ def test_gemini_fallback_adds_placeholder_thought_signature():
     assert converted[1].parts[0].thought_signature == llm_client._SKIP_THOUGHT_SIGNATURE
     assert converted[1].parts[1].thought_signature == b"real"
     assert contents[1].parts[0].thought_signature is None and converted[0] is contents[0]
+
+
+def test_llm_provider_switches_between_groq_ollama_and_gemini(monkeypatch):
+    _clear(monkeypatch)
+    monkeypatch.setenv("GROQ_API_KEY", "gk")
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    assert llm_client.get_llm_client() is None and llm_client.llm_status()["provider"] == "gemini"
+
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://ignored/v1")
+    client = llm_client.get_llm_client()
+    assert (client.provider, client.base_url, client.api_key) == ("groq", "https://api.groq.com/openai/v1", "gk")
+    assert llm_client.model_for(client) == "llama-3.3-70b-versatile"
+
+    monkeypatch.setenv("LLM_PROVIDER", "Ollama")
+    client = llm_client.get_llm_client()
+    assert (client.provider, client.base_url, client.api_key) == ("ollama", "http://localhost:11434/v1", "ollama")
+    assert llm_client.model_for(client) == "llama3.1" and client.min_timeout == 300
+    monkeypatch.setenv("OLLAMA_BASE_URL", "gpu-box:11434/")
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5:7b")
+    monkeypatch.setenv("OLLAMA_TIMEOUT_MS", "60000")
+    client = llm_client.get_llm_client()
+    assert client.base_url == "http://gpu-box:11434/v1" and client.model == "qwen2.5:7b" and client.min_timeout == 60
+    status = llm_client.llm_status()
+    assert status == {"provider": "ollama", "model": "qwen2.5:7b", "base_url": "http://gpu-box:11434/v1",
+                      "requested": "ollama", "fallback": "gemini"}
+    assert "gk" not in json.dumps(status)
+
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    monkeypatch.delenv("GROQ_API_KEY")
+    assert llm_client.get_llm_client() is None
+    monkeypatch.setenv("LLM_PROVIDER", "nope")
+    monkeypatch.setenv("OPENAI_API_KEY", "ok")
+    assert llm_client.get_llm_client().provider == "openai_compatible"
+
+
+def test_ollama_request_uses_long_timeout_and_falls_back_when_unreachable(monkeypatch):
+    _clear(monkeypatch)
+    monkeypatch.setattr(llm_client, "_rate_limited_until", {})
+    seen = []
+
+    def ok(request):
+        seen.append((json.loads(request.content)["model"], request.extensions["timeout"]["read"]))
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": "hi"}}]})
+
+    client = llm_client.OpenAICompatibleClient("ollama", "http://ollama.test/v1", timeout_ms=300000, model="llama3.1",
+                                               provider="ollama", http=httpx.Client(transport=httpx.MockTransport(ok)))
+    config = types.GenerateContentConfig(http_options=types.HttpOptions(timeout=10000))
+    assert client.models.generate_content(model="llama3.1", contents="hi", config=config).text == "hi"
+    assert seen == [("llama3.1", 300.0)]
+
+    def down(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    gemini_calls = []
+    gemini = type("G", (), {"models": type("M", (), {"generate_content": lambda self, **kw: gemini_calls.append(kw["model"]) or "g"})()})()
+    client = llm_client.OpenAICompatibleClient("ollama", "http://ollama.test/v1", provider="ollama", fallback=gemini,
+                                               http=httpx.Client(transport=httpx.MockTransport(down)))
+    assert client.models.generate_content(model="llama3.1", contents="hi") == "g" and len(gemini_calls) == 1
+
+    monkeypatch.setattr(llm_client, "_rate_limited_until", {})
+    monkeypatch.setenv("LLM_FALLBACK", "off")
+    with pytest.raises(httpx.ConnectError):
+        client.models.generate_content(model="llama3.1", contents="hi")

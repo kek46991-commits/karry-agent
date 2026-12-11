@@ -133,6 +133,23 @@ print(AGENT_TOOLS)
 GEMINI_API_KEY="..." python3 -m karry_agent.cli "README.md の概要を説明してください"
 ```
 
+### 5. LLM プロバイダーの切り替え（Groq / Gemini / Ollama）
+
+エージェント本体の LLM は `LLM_PROVIDER` で選びます（空なら `auto`: `GROQ_API_KEY` / `OPENAI_API_KEY` があれば OpenAI 互換、なければ Gemini）。
+
+| `LLM_PROVIDER` | 必要な設定 | モデル |
+|---|---|---|
+| `groq` | `GROQ_API_KEY` | `LLM_MODEL` > `GROQ_MODEL` > `llama-3.3-70b-versatile` |
+| `gemini` | `GEMINI_API_KEY`（Groq のキーがあっても使わない） | `GEMINI_MODEL` |
+| `ollama` | `OLLAMA_BASE_URL`（既定 `http://localhost:11434/v1`、`/v1` は自動付与）。APIキー不要 | `OLLAMA_MODEL` > `LLM_MODEL` > `llama3.1` |
+
+```bash
+ollama pull qwen2.5:7b
+LLM_PROVIDER=ollama OLLAMA_MODEL=qwen2.5:7b python3 -m karry_agent.cli "今の日時を教えて"
+```
+
+Groq / Ollama が 429・413・接続不可のときは、`GEMINI_API_KEY` があれば Gemini に切り替えます（`LLM_FALLBACK=off` で無効）。Ollama はツール呼び出しに対応したモデル（qwen2.5、llama3.1 など）を使ってください。Render から使う場合は `localhost` ではなく、Render から届く Ollama の URL を `OLLAMA_BASE_URL` に設定します。現在の設定は `GET /api/llm/status`（要認証、キーは含まない）で確認できます。
+
 エージェントはモデルの Function Call に応じて、ファイル読み書き、Web 検索、画像生成モック、現在日時取得、安全な読み取り系コマンドを実行します。コマンドは shell を経由せず、allowlist とワークスペース制限を適用します。実 API を使うテストは、課金・レート制限を避けるため既定ではスキップされます。
 
 Phase 11 では各ツール呼び出しを `AgentResult.trace` に記録します。トレースには Action 名、引数、Observation、実行時間が含まれます。`run_local_script` はワークスペース内の既存 `.py` ファイルだけを `shell=False` で実行し、引数・タイムアウト・出力サイズを制限します。

@@ -38,6 +38,21 @@
 With the defaults the prompt holds at most `1 + 2 × (2 + 4 − 1) = 11` content entries regardless of
 how many steps run. `AgentMetrics.compactions` reports how often this happened.
 
+## Main LLM provider
+
+`LLM_PROVIDER` (`karry_agent.llm_client.llm_settings`) picks the model behind `AgentCore`:
+
+```
+LLM_PROVIDER=groq     # GROQ_API_KEY; model LLM_MODEL > GROQ_MODEL
+LLM_PROVIDER=gemini   # GEMINI_API_KEY; model GEMINI_MODEL
+LLM_PROVIDER=ollama   # OLLAMA_BASE_URL (default http://localhost:11434/v1), OLLAMA_MODEL > LLM_MODEL > llama3.1
+LLM_PROVIDER=         # auto: GROQ_API_KEY / OPENAI_API_KEY -> OPENAI_BASE_URL, else Gemini
+```
+
+Groq and Ollama share `OpenAICompatibleClient`. On 429 / 413 or a connection error it switches to
+Gemini when `GEMINI_API_KEY` is set (`LLM_FALLBACK=off` disables this). Ollama requests use
+`OLLAMA_TIMEOUT_MS` (default 300 s) as their minimum timeout because CPU inference is slow.
+
 ## Low-cost providers for intermediate steps
 
 ```

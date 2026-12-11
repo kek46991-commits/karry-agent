@@ -1,4 +1,8 @@
-"""OpenAI-compatible chat client (Groq by default) behind the ``client.models.generate_content`` interface.
+"""LLM provider selection (Groq / Ollama / Gemini) and an OpenAI-compatible chat client.
+
+``LLM_PROVIDER`` picks the agent's main model: ``groq``, ``ollama``, ``gemini`` or ``auto`` (default:
+GROQ_API_KEY / OPENAI_API_KEY -> OpenAI-compatible, otherwise Gemini). Groq and Ollama go through
+the OpenAI-compatible client below behind the ``client.models.generate_content`` interface.
 
 AgentCore and the JSON generators keep building google-genai ``types`` objects; this adapter
 translates them to ``/chat/completions`` and returns a response shaped like the genai one.
@@ -11,6 +15,7 @@ import logging
 import os
 import time
 import uuid
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,6 +25,10 @@ from google.genai import errors, types
 DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
 _PLACEHOLDERS = {"", "YOUR_GROQ_API_KEY", "YOUR_OPENAI_API_KEY"}
+PROVIDERS = ("auto", "groq", "ollama", "gemini")
+DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1"
+DEFAULT_OLLAMA_MODEL = "llama3.1"
+OLLAMA_DUMMY_KEY = "ollama"
 logger = logging.getLogger(__name__)
 _rate_limited_until: dict[str, float] = {}
 # Gemini's documented placeholder for function calls it did not generate itself (no real thought signature).
@@ -43,18 +52,92 @@ def llm_model() -> str:
     return (os.getenv("LLM_MODEL") or os.getenv("GROQ_MODEL") or DEFAULT_MODEL).strip()
 
 
-def get_llm_client() -> "OpenAICompatibleClient | None":
-    """The OpenAI-compatible client when GROQ_API_KEY / OPENAI_API_KEY is set, else None (Gemini fallback)."""
-    key = llm_api_key()
-    return OpenAICompatibleClient(key) if key else None
-
-
 def gemini_model() -> str:
     return os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 
 
+def _env(*names: str) -> str:
+    for name in names:
+        value = os.getenv(name, "").strip()
+        if value not in _PLACEHOLDERS:
+            return value
+    return ""
+
+
+def llm_provider() -> str:
+    name = os.getenv("LLM_PROVIDER", "").strip().lower() or "auto"
+    if name not in PROVIDERS:
+        logger.warning("Ignoring unknown LLM_PROVIDER (use one of %s)", ", ".join(PROVIDERS))
+        return "auto"
+    return name
+
+
+def ollama_base_url() -> str:
+    """OLLAMA_BASE_URL (or OLLAMA_HOST) normalized to the OpenAI-compatible ``.../v1`` endpoint."""
+    url = (_env("OLLAMA_BASE_URL", "OLLAMA_HOST") or DEFAULT_OLLAMA_BASE_URL).rstrip("/")
+    if "://" not in url:
+        url = f"http://{url}"
+    return url if url.endswith("/v1") else f"{url}/v1"
+
+
+def ollama_timeout_ms() -> int:
+    """Local models are slow on CPU: OLLAMA_TIMEOUT_MS, 5–600 s, default 300 s."""
+    try:
+        value = int(os.getenv("OLLAMA_TIMEOUT_MS", "300000"))
+    except ValueError:
+        value = 300_000
+    return max(5_000, min(value, 600_000))
+
+
+def fallback_enabled() -> bool:
+    """LLM_FALLBACK=off keeps every request on the chosen provider (no Gemini on 429 / connection errors)."""
+    return os.getenv("LLM_FALLBACK", "gemini").strip().lower() not in {"off", "none", "0", "false"}
+
+
+@dataclass(frozen=True)
+class LLMSettings:
+    provider: str
+    model: str
+    base_url: str = ""
+    api_key: str = ""
+    timeout_ms: int | None = None
+
+
+def llm_settings() -> LLMSettings:
+    provider = llm_provider()
+    if provider == "ollama":
+        return LLMSettings("ollama", _env("OLLAMA_MODEL", "LLM_MODEL") or DEFAULT_OLLAMA_MODEL, ollama_base_url(),
+                           _env("OLLAMA_API_KEY") or OLLAMA_DUMMY_KEY, ollama_timeout_ms())
+    if provider == "groq":
+        if key := _env("GROQ_API_KEY"):
+            return LLMSettings("groq", _env("LLM_MODEL", "GROQ_MODEL") or DEFAULT_MODEL,
+                               (_env("GROQ_BASE_URL") or DEFAULT_BASE_URL).rstrip("/"), key)
+        logger.warning("LLM_PROVIDER=groq but GROQ_API_KEY is empty; using Gemini")
+    elif provider == "auto" and (key := llm_api_key()):
+        return LLMSettings("openai_compatible", llm_model(), llm_base_url(), key)
+    return LLMSettings("gemini", gemini_model())
+
+
+def llm_status() -> dict[str, Any]:
+    """Active provider / model / endpoint for diagnostics; never includes the API key."""
+    settings = llm_settings()
+    return {"provider": settings.provider, "model": settings.model, "base_url": settings.base_url or None,
+            "requested": llm_provider(), "fallback": "gemini" if fallback_enabled() else "off"}
+
+
+def get_llm_client() -> "OpenAICompatibleClient | None":
+    """The OpenAI-compatible client for Groq / Ollama / OPENAI_*, or None to use Gemini."""
+    settings = llm_settings()
+    if settings.provider == "gemini":
+        return None
+    return OpenAICompatibleClient(settings.api_key, settings.base_url, timeout_ms=settings.timeout_ms,
+                                  model=settings.model, provider=settings.provider)
+
+
 def model_for(client: Any) -> str:
-    return llm_model() if isinstance(client, OpenAICompatibleClient) else gemini_model()
+    if isinstance(client, OpenAICompatibleClient):
+        return client.model or llm_model()
+    return gemini_model()
 
 
 def _for_gemini(contents: Any) -> Any:
@@ -177,17 +260,24 @@ class _Models:
 
 class OpenAICompatibleClient:
     def __init__(self, api_key: str, base_url: str | None = None, timeout_ms: int | None = None,
-                 http: httpx.Client | None = None, fallback: Any | None = None) -> None:
+                 http: httpx.Client | None = None, fallback: Any | None = None, model: str | None = None,
+                 provider: str = "openai_compatible") -> None:
         from .core import gemini_timeout_ms
         self.api_key = api_key
         self.base_url = (base_url or llm_base_url()).rstrip("/")
+        self.model = model
+        self.provider = provider
         self.timeout = (timeout_ms or gemini_timeout_ms()) / 1000
+        # Ollama runs locally and may be much slower than the per-call budget the agent asks for.
+        self.min_timeout = self.timeout if provider == "ollama" else 0.0
         self.http = http or httpx.Client()
         self.models = _Models(self)
         self._fallback = fallback
 
     def _gemini(self) -> Any | None:
-        """Gemini client used while the OpenAI-compatible provider is rate limited (None without GEMINI_API_KEY)."""
+        """Gemini client used while the OpenAI-compatible provider is unavailable (None without GEMINI_API_KEY)."""
+        if not fallback_enabled():
+            return None
         if self._fallback is None:
             from .core import get_client
             try:
@@ -211,8 +301,15 @@ class OpenAICompatibleClient:
             body["response_format"] = {"type": "json_object"}
         http_options = getattr(config, "http_options", None)
         timeout = (http_options.timeout / 1000) if http_options is not None and http_options.timeout else self.timeout
-        response = self.http.post(f"{self.base_url}/chat/completions", json=body, timeout=timeout,
-                                  headers={"Authorization": f"Bearer {self.api_key}"})
+        try:
+            response = self.http.post(f"{self.base_url}/chat/completions", json=body, timeout=max(timeout, self.min_timeout),
+                                      headers={"Authorization": f"Bearer {self.api_key}"})
+        except httpx.ConnectError:
+            if (gemini := self._gemini()) is None:
+                raise
+            _rate_limited_until[self.base_url] = time.monotonic() + 60.0
+            logger.warning("LLM provider %s unreachable; using Gemini for 60s", self.provider)
+            return gemini.models.generate_content(model=gemini_model(), contents=_for_gemini(contents), config=config)
         # 429: rate limited; 413: one request exceeds the per-minute token budget (Groq free tier).
         if response.status_code in {413, 429} and (gemini := self._gemini()) is not None:
             cooldown = _retry_after(response)
