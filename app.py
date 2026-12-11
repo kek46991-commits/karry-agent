@@ -33,7 +33,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, model_vali
 from karry_agent.calendar_secrets import calendar_secret_status
 from karry_agent import agent_loop
 from karry_agent.core import AgentCore, AgentMetrics, AgentResult, gemini_status as _gemini_status
-from karry_agent.core import _is_html_request, is_publish_request
+from karry_agent.core import PUBLISH_CONFIRMATION_PROMPT, _is_html_request, is_publish_request, website_publish_decision
 from karry_agent.memory import ConversationMemory
 from karry_agent.privacy import PrivateModeSession, has_passphrase
 from karry_agent.tools import add_calendar_event, build_default_registry
@@ -66,6 +66,12 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def app_lifespan(application):
+    configured_workspace = (os.getenv("KARRY_WORKSPACE") or "").strip()
+    if configured_workspace:
+        try:
+            Path(configured_workspace).expanduser().resolve().mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning("Failed to prepare KARRY_WORKSPACE (%s): %s", configured_workspace, type(exc).__name__)
     async with secret_chat.lifespan(application):
         async with video_projects.lifespan(application):
             yield
@@ -77,7 +83,7 @@ app = FastAPI(
     description="Gemini Function Calling agent API with chat and execution tracking",
     lifespan=app_lifespan,
 )
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 instant_website.configure_static_root(STATIC_DIR)
 CHAT_HTML_HEADERS = {"Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache",
                      "Permissions-Policy": "microphone=(self)"}
@@ -443,6 +449,7 @@ _RUNS: dict[str, dict[str, Any]] = {}
 _SESSIONS: dict[str, ConversationMemory] = {}
 _PRIVATE_SESSIONS: dict[str, PrivateModeSession] = {}
 _PENDING_CALENDAR: dict[str, dict[str, Any]] = {}
+_PENDING_WEBSITE_CONFIRM: dict[str, str] = {}
 _SESSION_META: dict[str, dict[str, str]] = {}
 _SESSION_LOCKS: dict[str, threading.Lock] = {}
 _SESSION_APPROVALS: dict[str, tuple[str, float]] = {}
@@ -552,7 +559,7 @@ def _session(session_id: str | None) -> tuple[str | None, ConversationMemory | N
 
 
 def _drop_session_locked(session_id: str) -> None:
-    for store in (_SESSIONS, _SESSION_META, _SESSION_LOCKS, _PRIVATE_SESSIONS, _PENDING_CALENDAR):
+    for store in (_SESSIONS, _SESSION_META, _SESSION_LOCKS, _PRIVATE_SESSIONS, _PENDING_CALENDAR, _PENDING_WEBSITE_CONFIRM):
         store.pop(session_id, None)
     image_attachments.clear_memory_session(session_id)
     with website_artifacts.LOCK:
@@ -564,7 +571,7 @@ def _drop_session_locked(session_id: str) -> None:
 
 def _reset_conversation_locked(session_id: str) -> None:
     """Clearing history also drops context-bound confirmations and private-mode authorization."""
-    for store in (_PRIVATE_SESSIONS, _PENDING_CALENDAR):
+    for store in (_PRIVATE_SESSIONS, _PENDING_CALENDAR, _PENDING_WEBSITE_CONFIRM):
         store.pop(session_id, None)
     with website_artifacts.LOCK:
         website_artifacts.MEMORY.pop(session_id, None)
@@ -707,6 +714,10 @@ def _remember_website_previews(session_id: str, result: AgentResult) -> list[dic
             approval = observation.get("approval_id")
             if observation.get("confirmation_required") and isinstance(approval, str) and approval in instant_website._PENDING:
                 _SESSION_APPROVALS[approval] = (session_id, now + instant_website.APPROVAL_TTL)
+        if artifacts:
+            _PENDING_WEBSITE_CONFIRM[session_id] = artifacts[-1]["artifact_id"]
+    if artifacts and PUBLISH_CONFIRMATION_PROMPT not in (result.text or ""):
+        result.text = f"{(result.text or '').rstrip()}\n{PUBLISH_CONFIRMATION_PROMPT}".lstrip()
     return artifacts
 
 
@@ -731,6 +742,7 @@ def _remember_published_website(session_id: str | None, result: dict[str, Any]) 
                     if artifact['plan']['filename'] == result['filename']:
                         artifact['state'] = 'published'
         with _STATE_LOCK:
+            _PENDING_WEBSITE_CONFIRM.pop(session_id, None)
             if session_id in _SESSION_META:
                 _SESSION_META[session_id]["latest_url"] = url
 
@@ -977,9 +989,21 @@ def _execute_locked(request: RunRequest, agent: AgentCore | None, images: list[d
         if images and _calendar_confirmation(request.prompt) and session_id in _PENDING_CALENDAR:
             raise ValueError("予定確認時は画像の添付を外してください。")
         result = _pending_calendar_result(session_id, request.prompt)
-        publish = not private_mode and is_publish_request(request.prompt)
-        if result is None and publish and not _is_html_request(request.prompt):
-            result = _publish_latest_website(session_id)
+        if result is None and not private_mode and not _is_html_request(request.prompt):
+            awaiting_publish = _is_awaiting_website_confirmation(session_id, memory)
+            decision = website_publish_decision(request.prompt, awaiting_confirmation=awaiting_publish)
+            if decision == "confirm":
+                with _STATE_LOCK:
+                    _PENDING_WEBSITE_CONFIRM.pop(session_id, None)
+                result = _publish_latest_website(session_id)
+            elif decision == "cancel":
+                _cancel_pending_website_confirmation(session_id)
+                result = AgentResult(
+                    "承知しました。まだ外部には公開せず、非公開プレビューのまま保持しています。修正したい箇所や変更内容を教えてください。",
+                    0, 0, status="completed",
+                )
+            elif awaiting_publish:
+                _cancel_pending_website_confirmation(session_id)
         if result is None and not private_mode and _chat_video_request(request.prompt):
             result = chat_video.run(_VIDEO_ROUTER.start_autopilot, session_id, request.prompt, images, request.request_id,
                                     talking=request.video_talking, duration_seconds=request.video_seconds)
@@ -998,13 +1022,6 @@ def _execute_locked(request: RunRequest, agent: AgentCore | None, images: list[d
         raise HTTPException(status_code=500, detail="agent execution failed") from exc
     _remember_calendar_preview(session_id, result)
     artifacts = _remember_website_previews(session_id, result)
-    if publish and artifacts and _is_html_request(request.prompt):
-        meta = artifacts[-1]
-        published = _publish_artifact(session_id, _session_website_records(session_id)[meta['artifact_id']])
-        if published.get('success'):
-            meta.update(state='published', public_url=published['public_url'])
-            result.status = 'completed'
-        result.text = f"{result.text}\n\n{_publication_text(published)}"
     generated = image_generation.generated_ids()
     if memory:
         with _STATE_LOCK:
@@ -1827,6 +1844,41 @@ def _publication_text(result: dict[str, Any]) -> str:
     head = 'このHTMLはすでに公開済みです。' if result.get('already_published') else '公開しました。'
     note = '' if result.get('persistence', 'durable') == 'durable' else '\n※一時公開です。サーバーの再起動・再デプロイで消えます。'
     return f"{head}ログインなしで誰でも見られます。\n{url}{note}"
+
+
+def _is_awaiting_website_confirmation(session_id: str, memory: ConversationMemory | None = None) -> bool:
+    """直前に作成された未公開HTMLの公開確認を待っている状態か判定する。"""
+    with _STATE_LOCK:
+        pending_id = _PENDING_WEBSITE_CONFIRM.get(session_id)
+    if pending_id:
+        records = _session_website_records(session_id)
+        row = records.get(pending_id)
+        if row and row.get("state") == "draft":
+            return True
+        with _STATE_LOCK:
+            _PENDING_WEBSITE_CONFIRM.pop(session_id, None)
+        return False
+    if memory is not None:
+        history = memory.get_history()
+        last_model = next((item.get("content", "") for item in reversed(history) if item.get("role") == "model"), "")
+        if PUBLISH_CONFIRMATION_PROMPT in last_model:
+            records = _session_website_records(session_id)
+            if records:
+                latest = max(records.values(), key=lambda item: item["created_at"])
+                return latest.get("state") == "draft"
+    return False
+
+
+def _cancel_pending_website_confirmation(session_id: str) -> None:
+    """公開確認待ちを解除する（保存済みの非公開プレビュー下書きは残す）。"""
+    with _STATE_LOCK:
+        _PENDING_WEBSITE_CONFIRM.pop(session_id, None)
+        approvals = [approval for approval, (owner, _) in _SESSION_APPROVALS.items() if owner == session_id]
+        for approval in approvals:
+            _SESSION_APPROVALS.pop(approval, None)
+    with instant_website._LOCK:
+        for approval in approvals:
+            instant_website._PENDING.pop(approval, None)
 
 
 def _publish_latest_website(session_id: str) -> AgentResult:

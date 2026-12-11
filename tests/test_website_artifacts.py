@@ -173,14 +173,54 @@ def test_chat_publish_command_publishes_latest_draft_without_login_or_noindex(en
     assert 'すでに公開済み' in again['response'] and len(list(sites.INSTANT_DIR.glob('*.html')))==1
 
 
-def test_creating_and_publishing_in_one_message(env):
+def test_creating_never_auto_publishes_and_publishes_only_after_approval(env):
     agent=Agent();web.app.dependency_overrides[web.get_agent]=lambda:agent
     client=TestClient(web.app)
     sid=client.post('/api/sessions',headers=HEADERS,json={}).json()['session_id']
-    reply=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'ホームページを作成して公開して'}).json()
-    assert reply['status']=='completed' and reply['artifacts'][0]['state']=='published'
-    assert reply['artifacts'][0]['public_url'] in reply['response']
-    assert client.get('/static/instant/'+reply['artifacts'][0]['filename']).text==HTML
+    created=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'ホームページを作成して公開して'}).json()
+    assert created['status']=='needs_user_action' and created['artifacts'][0]['state']=='draft'
+    assert created['artifacts'][0]['public_url'] is None and created['latest_url']==''
+    assert 'この内容で外部向けの公開URLを発行（公開）しますか？' in created['response']
+    assert not sites.INSTANT_DIR.exists()
+    approved=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'はい'}).json()
+    filename=created['artifacts'][0]['filename']
+    assert approved['status']=='completed' and '/static/instant/'+filename in approved['response']
+    assert client.get('/static/instant/'+filename).text==HTML
+    after=client.get('/api/sessions/'+sid,headers=HEADERS).json()
+    assert after['latest_url'].endswith('/static/instant/'+filename) and after['artifacts'][0]['state']=='published'
+    assert agent.calls==1
+
+
+def test_decline_keeps_draft_and_returns_to_revision(env,prepared):
+    client,sid,result,meta,agent=prepared
+    assert 'この内容で外部向けの公開URLを発行（公開）しますか？' in result['response']
+    declined=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'いいえ、まだ修正したい'}).json()
+    assert declined['status']=='completed' and '公開せず' in declined['response']
+    assert not sites.INSTANT_DIR.exists()
+    assert client.get(meta['source_url'],headers=HEADERS).json()['state']=='draft'
+    assert agent.calls==1
+    # Once declined, a bare 「はい」 must not accidentally publish.
+    followup=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'はい'}).json()
+    assert not sites.INSTANT_DIR.exists()
+    assert agent.calls==2
+
+
+def test_revision_after_decline_does_not_publish(env,prepared):
+    client,sid,result,meta,agent=prepared
+    revised=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'いいえ、背景を青に変えて'}).json()
+    assert revised['status']=='needs_user_action' and not sites.INSTANT_DIR.exists()
+    assert agent.calls==2
+
+
+def test_yes_after_restart_still_publishes_awaiting_draft(env,prepared):
+    client,sid,result,meta,agent=prepared
+    for name in ('_RUNS','_SESSIONS','_SESSION_META','_SESSION_APPROVALS','_SESSION_LOCKS','_PENDING_WEBSITE_CONFIRM'):
+        getattr(web,name).clear()
+    sites._PENDING.clear()
+    approved=client.post('/api/chat',headers=HEADERS,json={'session_id':sid,'prompt':'はい、お願いします'}).json()
+    assert approved['status']=='completed' and '/static/instant/'+meta['filename'] in approved['response']
+    assert client.get('/static/instant/'+meta['filename']).text==HTML
+    assert agent.calls==1
 
 
 def test_normal_creation_and_no_draft_never_publish(env,prepared):
@@ -196,3 +236,21 @@ def test_normal_creation_and_no_draft_never_publish(env,prepared):
 def test_publish_intent(prompt,expected):
     from karry_agent.core import is_publish_request
     assert is_publish_request(prompt) is expected
+
+
+@pytest.mark.parametrize('prompt,awaiting,expected',[
+    ('はい', True, 'confirm'),
+    ('はい、お願いします', True, 'confirm'),
+    ('OK', True, 'confirm'),
+    ('公開して', False, 'confirm'),
+    ('はい', False, None),
+    ('いいえ', True, 'cancel'),
+    ('まだ修正したい', True, 'cancel'),
+    ('いいえ、まだ修正したいです', True, 'cancel'),
+    ('キャンセル', True, 'cancel'),
+    ('いいえ、背景を青にして', True, 'revise'),
+    ('公開しないでタイトルを変えて', True, 'revise'),
+])
+def test_website_publish_decision(prompt, awaiting, expected):
+    from karry_agent.core import website_publish_decision
+    assert website_publish_decision(prompt, awaiting_confirmation=awaiting) == expected

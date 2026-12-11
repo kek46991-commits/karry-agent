@@ -189,7 +189,7 @@ def prepare_plan(plan: dict[str, Any]) -> dict[str, Any]:
             _PENDING[approval_id] = {**plan, "expires": now + APPROVAL_TTL}
         return {"success": False, "status": "needs_user_action", "confirmation_required": True,
                 "approval_id": approval_id, "preview": {**{key: value for key, value in plan.items() if not key.startswith("_")}, 'public_url': None, 'planned_public_url': plan['public_url']}, "expires_in_seconds": APPROVAL_TTL,
-                "message": "HTMLを作成しました。チャット内の非公開プレビューで確認できます。公開URLは、内容確認と公開成功後にのみ発行されます。",
+                "message": "HTMLを作成しました。チャット内の非公開プレビューで確認できます。まだ外部には公開されていません。\nこの内容で外部向けの公開URLを発行（公開）しますか？",
                 "confirmation_endpoint": "/api/agent/websites/confirm"}
     except Exception as exc:
         return _error(exc)

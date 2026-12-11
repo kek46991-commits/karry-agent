@@ -80,7 +80,9 @@ def write_file(filepath: str | None = None, content: str = "", *, path: str | No
 def list_dir(dirpath: str = ".") -> dict[str, Any]:
     """List immediate workspace children, preserving hidden/secret file exclusion."""
     try:
-        target = existing._safe_path(dirpath)
+        target = existing._safe_path(dirpath, ensure_workspace=True)
+        if not target.is_dir():
+            return {"status": "error", "error": "directory not found", "path": str(target)}
         items = sorted(item.name for item in target.iterdir() if not item.name.startswith(".")
                        and item.name not in {"token.json", "credentials.json"}
                        and not item.name.startswith("client_secret"))
