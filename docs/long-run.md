@@ -7,7 +7,8 @@
 | `KARRY_MAX_TOOL_STEPS` | 100 | 1–200 | Upper bound of the ReAct loop. Always bounded. |
 | `KARRY_COMPACT_EVERY` | 4 | 0–200 | Tool steps between state compactions (`0` disables). |
 | `KARRY_LOOP_MAX_STEPS` | 100 | 1–200 | Per-task step cap of the Plan→Execute→Verify→Fix loop (the effective cap is the smaller of this and `KARRY_MAX_TOOL_STEPS`). |
-| `KARRY_LOOP_MAX_FAILURES` | 2 | 1–10 | Stop after this many consecutive failed steps or the same error repeating. |
+| `KARRY_LOOP_MAX_FAILURES` | 5 | 1–10 | Stop after this many consecutive failed steps (any successful step resets the count). |
+| `KARRY_LOOP_MAX_REPEATS` | 3 | 1–10 | Stop when the exact same error repeats this many times in a row (loop detection). |
 | `KARRY_LOOP_TIMEOUT_SECONDS` | 300 | 10–3600 | Wall-clock budget for one task. |
 
 ## Plan → Execute → Verify → Fix (`agent_loop.py`)
@@ -18,10 +19,26 @@
   errors, invalid JSON in written files) and so are code blocks in the final answer. A final answer with plan steps
   still open is sent back once.
 - **Fix**: problems are returned to the model with the observation (`[自動検証] …`) so it fixes and retries instead of
-  answering the user.
-- **Stops**: step cap, consecutive failures, timeout. The answer then lists what finished, where it stopped and what
+  answering the user. A refused command or failed tool does not stop the task: the error (and the tool's `hint`) is
+  logged and recorded, and the model switches to an allowed alternative or marks the step `skipped` and moves on.
+  Safety refusals (overwrite confirmation, outside the workspace, secret files) are never forced another way; the
+  answer lists skipped steps and recorded problems.
+- **Stops**: step cap, consecutive failures, the same error repeating, timeout. The answer then lists what finished, where it stopped and what
   to do next (`status=limit_reached`).
 - **Progress**: each step emits a `progress` SSE event while the task runs (not in secret mode) and is logged.
+
+## Command policy (`tools.run_command`)
+
+One command per call, `shell=False`, cwd = `KARRY_WORKSPACE`, environment reduced to `PATH`/`LANG`/`HOME`, output capped
+at 20,000 chars, timeout up to `KARRY_COMMAND_MAX_TIMEOUT` (default 120 s, max 600; also applies to `run_local_script`).
+
+- Allowed: read/inspect (`ls`, `find`, `grep`, `rg`, `cat`, `head`, `tail`, `wc`, `diff`, `stat`, `jq`, …), file work inside
+  the workspace (`mkdir`, `touch`, `cp`, `mv`, `rm`, `rmdir`, `tar`, `zip`, `unzip`, `gzip`), development (`git`, `python`,
+  `pytest`, `ruff`, `node`, `npm`, `pip list/show/freeze/check`).
+- Refused with a reason, `error_type=command_not_allowed` and a `hint` naming alternatives: shell operators, shells,
+  `sudo`, network clients (`curl`, `wget`, `ssh`), `/proc` `/sys` `/dev` and secret files, file changes outside the workspace
+  or deleting the workspace itself, `find -exec/-delete`, `git push/clean/config`, `git reset --hard`, `git -c`, `pip install`.
+- This is accident prevention, not an OS sandbox (Python can run arbitrary code); isolate the container for untrusted use.
 
 ## State compaction
 
