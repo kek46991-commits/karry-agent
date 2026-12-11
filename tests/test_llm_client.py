@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 from google.genai import types
 
 from karry_agent import llm_client
@@ -61,14 +62,16 @@ def test_agent_core_tool_loop_over_openai_compatible_api(monkeypatch):
     assert result.metrics.total_tokens == 35
     first, second = requests
     assert first["model"] == "m" and first["messages"][0]["role"] == "system"
-    assert any(t["function"]["name"] == "echo" for t in first["tools"])
+    echo_tool = next(t for t in first["tools"] if t["function"]["name"] == "echo")
+    assert echo_tool["function"]["parameters"] == {"type": "object", "properties": {"text": {"type": "string"}}}
     tool_message = next(m for m in second["messages"] if m["role"] == "tool")
     assert tool_message["tool_call_id"] == "call_1" and json.loads(tool_message["content"]) == {"result": {"echo": "hi"}}
     assistant = next(m for m in second["messages"] if m["role"] == "assistant")
     assert assistant["tool_calls"][0]["function"]["name"] == "echo"
 
 
-def test_json_mode_images_and_http_errors():
+def test_json_mode_images_and_http_errors(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     requests = []
     client = llm_client.OpenAICompatibleClient("k", base_url="http://llm.test/v1", http=_transport(
         [{"choices": [{"finish_reason": "length", "message": {"content": '{"ok": true}'}}]}], requests))
@@ -90,3 +93,59 @@ def test_json_mode_images_and_http_errors():
         assert exc.code == 429
     else:
         raise AssertionError("expected APIError")
+
+
+def test_tool_schemas_are_standard_json_schema():
+    from karry_agent import agent_loop
+    from karry_agent.tools import build_default_registry
+
+    declarations = [tool.declaration for tool in build_default_registry().tools.values()] + [agent_loop.PLAN_DECLARATION]
+    tools = llm_client._tools(types.GenerateContentConfig(tools=[types.Tool(function_declarations=declarations)]))
+    valid = {"object", "string", "integer", "number", "boolean", "array", "null"}
+
+    def walk(schema):
+        assert schema["type"] in valid, schema
+        for prop in schema.get("properties", {}).values():
+            walk(prop)
+        if "items" in schema:
+            walk(schema["items"])
+
+    for tool in tools:
+        walk(tool["function"]["parameters"])
+    nullable = types.Schema(type=types.Type.STRING, nullable=True, min_length=1)
+    assert llm_client._json_schema(nullable.model_dump(exclude_none=True)) == {"type": ["string", "null"], "minLength": 1}
+
+
+@pytest.mark.parametrize("status", [413, 429])
+def test_rate_limit_falls_back_to_gemini_and_cools_down(monkeypatch, status):
+    monkeypatch.setattr(llm_client, "_rate_limited_until", {})
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-test")
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(status, headers={"retry-after": "30"}, json={"error": {"message": "rate"}})
+
+    gemini_calls = []
+
+    class _GeminiModels:
+        def generate_content(self, *, model, contents, config=None):
+            gemini_calls.append(model)
+            return "gemini-response"
+
+    gemini = type("Gemini", (), {"models": _GeminiModels()})()
+    client = llm_client.OpenAICompatibleClient("k", base_url="http://llm.test/v1",
+                                               http=httpx.Client(transport=httpx.MockTransport(handler)), fallback=gemini)
+    assert client.models.generate_content(model="m", contents="hi") == "gemini-response"
+    assert client.models.generate_content(model="m", contents="again") == "gemini-response"
+    assert len(calls) == 1 and gemini_calls == ["gemini-test", "gemini-test"]
+
+
+def test_gemini_fallback_adds_placeholder_thought_signature():
+    call = types.Part(function_call=types.FunctionCall(id="fc_1", name="echo", args={}))
+    signed = types.Part(function_call=types.FunctionCall(name="echo", args={}), thought_signature=b"real")
+    contents = [types.Content(role="user", parts=[types.Part(text="hi")]), types.Content(role="model", parts=[call, signed])]
+    converted = llm_client._for_gemini(contents)
+    assert converted[1].parts[0].thought_signature == llm_client._SKIP_THOUGHT_SIGNATURE
+    assert converted[1].parts[1].thought_signature == b"real"
+    assert contents[1].parts[0].thought_signature is None and converted[0] is contents[0]

@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
+import time
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +20,10 @@ from google.genai import errors, types
 DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
 _PLACEHOLDERS = {"", "YOUR_GROQ_API_KEY", "YOUR_OPENAI_API_KEY"}
+logger = logging.getLogger(__name__)
+_rate_limited_until: dict[str, float] = {}
+# Gemini's documented placeholder for function calls it did not generate itself (no real thought signature).
+_SKIP_THOUGHT_SIGNATURE = base64.urlsafe_b64decode("skip_thought_signature_validator")
 _FINISH = {"length": "MAX_TOKENS", "stop": "STOP", "tool_calls": "STOP", "content_filter": "SAFETY"}
 
 
@@ -43,8 +49,34 @@ def get_llm_client() -> "OpenAICompatibleClient | None":
     return OpenAICompatibleClient(key) if key else None
 
 
+def gemini_model() -> str:
+    return os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+
+
 def model_for(client: Any) -> str:
-    return llm_model() if isinstance(client, OpenAICompatibleClient) else os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+    return llm_model() if isinstance(client, OpenAICompatibleClient) else gemini_model()
+
+
+def _for_gemini(contents: Any) -> Any:
+    """Add the placeholder thought signature to function calls produced by the other provider."""
+    if isinstance(contents, str):
+        return contents
+    out = []
+    for content in contents or []:
+        if isinstance(content, types.Content) and content.role == "model" and content.parts:
+            parts = [p.model_copy(update={"thought_signature": _SKIP_THOUGHT_SIGNATURE})
+                     if p.function_call is not None and not p.thought_signature else p for p in content.parts]
+            content = content.model_copy(update={"parts": parts})
+        out.append(content)
+    return out
+
+
+def _retry_after(response: httpx.Response) -> float:
+    try:
+        seconds = float(response.headers.get("retry-after", "60"))
+    except ValueError:
+        seconds = 60.0
+    return max(5.0, min(seconds, 300.0))
 
 
 def _dump(value: Any) -> Any:
@@ -97,6 +129,32 @@ def _messages(contents: Any, system: str | None) -> list[dict[str, Any]]:
     return messages
 
 
+_SCHEMA_KEYS = {"any_of": "anyOf", "min_items": "minItems", "max_items": "maxItems", "min_length": "minLength",
+                "max_length": "maxLength", "min_properties": "minProperties", "max_properties": "maxProperties"}
+
+
+def _json_schema(schema: Any) -> Any:
+    """Gemini Schema dump (``Type.OBJECT``, snake_case keys) -> standard JSON Schema for OpenAI-compatible APIs."""
+    if isinstance(schema, list):
+        return [_json_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "property_ordering":
+            continue
+        if key == "type":
+            value = str(getattr(value, "value", value)).lower()
+        elif key == "properties" and isinstance(value, dict):
+            value = {name: _json_schema(prop) for name, prop in value.items()}
+        elif key in {"items", "any_of"}:
+            value = _json_schema(value)
+        out[_SCHEMA_KEYS.get(key, key)] = value
+    if out.pop("nullable", False) and isinstance(out.get("type"), str):
+        out["type"] = [out["type"], "null"]
+    return out
+
+
 def _tools(config: Any) -> list[dict[str, Any]]:
     declarations = []
     for tool in getattr(config, "tools", None) or []:
@@ -105,7 +163,7 @@ def _tools(config: Any) -> list[dict[str, Any]]:
     for declaration in declarations:
         d = _dump(declaration)
         out.append({"type": "function", "function": {"name": d["name"], "description": d.get("description", ""),
-                    "parameters": d.get("parameters") or d.get("parameters_json_schema") or {"type": "object", "properties": {}}}})
+                    "parameters": _json_schema(d.get("parameters") or d.get("parameters_json_schema") or {"type": "object", "properties": {}})}})
     return out
 
 
@@ -119,15 +177,28 @@ class _Models:
 
 class OpenAICompatibleClient:
     def __init__(self, api_key: str, base_url: str | None = None, timeout_ms: int | None = None,
-                 http: httpx.Client | None = None) -> None:
+                 http: httpx.Client | None = None, fallback: Any | None = None) -> None:
         from .core import gemini_timeout_ms
         self.api_key = api_key
         self.base_url = (base_url or llm_base_url()).rstrip("/")
         self.timeout = (timeout_ms or gemini_timeout_ms()) / 1000
         self.http = http or httpx.Client()
         self.models = _Models(self)
+        self._fallback = fallback
+
+    def _gemini(self) -> Any | None:
+        """Gemini client used while the OpenAI-compatible provider is rate limited (None without GEMINI_API_KEY)."""
+        if self._fallback is None:
+            from .core import get_client
+            try:
+                self._fallback = get_client()
+            except ValueError:
+                return None
+        return self._fallback
 
     def generate_content(self, *, model: str, contents: Any, config: Any = None) -> Any:
+        if time.monotonic() < _rate_limited_until.get(self.base_url, 0.0) and (gemini := self._gemini()) is not None:
+            return gemini.models.generate_content(model=gemini_model(), contents=_for_gemini(contents), config=config)
         system = getattr(config, "system_instruction", None)
         body: dict[str, Any] = {"model": model, "messages": _messages(contents, system if isinstance(system, str) else None)}
         if getattr(config, "temperature", None) is not None:
@@ -142,6 +213,12 @@ class OpenAICompatibleClient:
         timeout = (http_options.timeout / 1000) if http_options is not None and http_options.timeout else self.timeout
         response = self.http.post(f"{self.base_url}/chat/completions", json=body, timeout=timeout,
                                   headers={"Authorization": f"Bearer {self.api_key}"})
+        # 429: rate limited; 413: one request exceeds the per-minute token budget (Groq free tier).
+        if response.status_code in {413, 429} and (gemini := self._gemini()) is not None:
+            cooldown = _retry_after(response)
+            _rate_limited_until[self.base_url] = time.monotonic() + cooldown
+            logger.warning("LLM provider rate limited (%s); using Gemini for %.0fs", response.status_code, cooldown)
+            return gemini.models.generate_content(model=gemini_model(), contents=_for_gemini(contents), config=config)
         if response.status_code >= 400:
             try:
                 payload = response.json()
