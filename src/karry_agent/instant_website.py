@@ -66,9 +66,11 @@ def _html_bytes(html_content: str) -> bytes:
     return body
 
 
-def _filename(filename: str | None) -> str:
+def _filename(filename: str | None, *, overwrite: bool = False) -> str:
     if filename is not None and (not isinstance(filename, str) or len(filename) > 200):
         raise ValueError("ファイル名は200文字以内にしてください。")
+    if overwrite and isinstance(filename, str) and website_storage.FILENAME_RE.fullmatch(filename):
+        return filename
     stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(filename or "site").stem).strip("_")[:60] or "site"
     # A full random ID isolates each publication and never overwrites the chat UI
     # or a previous artifact, even when the caller requests index.html.
@@ -85,12 +87,13 @@ def public_base_url() -> str:
     return base
 
 
-def _plan(html_content: str, filename: str | None) -> dict[str, Any]:
+def _plan(html_content: str, filename: str | None, *, overwrite: bool = False) -> dict[str, Any]:
     body = _html_bytes(html_content)
-    name = _filename(filename)
+    name = _filename(filename, overwrite=overwrite)
     return {"html_content": html_content, "filename": name, "sha256": hashlib.sha256(body).hexdigest(),
             "public_url": public_base_url() + "/static/instant/" + name, "size_bytes": len(body),
             "persistence": "durable" if website_storage.storage_mode() == "s3" else "ephemeral",
+            "overwrite": bool(overwrite),
             "_storage_identity": website_storage.storage_identity()}
 
 
@@ -103,27 +106,37 @@ def _publish(plan: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("公開先の設定が変わりました。内容を再確認してください。")
     if plan["_storage_identity"] != website_storage.storage_identity():
         raise ValueError("保存先の設定が変わりました。内容を再確認してください。")
+    overwrite = bool(plan.get("overwrite"))
     if website_storage.storage_mode() == "s3":
         with _LOCK:
-            website_storage.configured_store().put(plan["filename"], body, max_files=MAX_FILES, max_total_bytes=MAX_TOTAL_BYTES)
+            website_storage.configured_store().put(
+                plan["filename"], body, max_files=MAX_FILES, max_total_bytes=MAX_TOTAL_BYTES, overwrite=overwrite
+            )
         return _published_result(plan, len(body), durable=True)
     with _LOCK:
         if INSTANT_DIR.is_symlink():
             raise ValueError("公開ディレクトリの形式が不正です。")
         INSTANT_DIR.mkdir(parents=True, exist_ok=True)
-        entries = list(INSTANT_DIR.iterdir())
-        if len(entries) >= MAX_FILES or sum(p.stat().st_size for p in entries if p.is_file()) + len(body) > MAX_TOTAL_BYTES:
-            raise ValueError("一時公開領域の容量上限に達しています。")
         target = INSTANT_DIR / plan["filename"]
+        if target.is_symlink():
+            raise ValueError("公開ファイルの形式が不正です。")
+        entries = list(INSTANT_DIR.iterdir())
+        replacing = overwrite and target.is_file()
+        existing_size = target.stat().st_size if replacing else 0
+        if (not replacing and len(entries) >= MAX_FILES) or sum(p.stat().st_size for p in entries if p.is_file()) - existing_size + len(body) > MAX_TOTAL_BYTES:
+            raise ValueError("一時公開領域の容量上限に達しています。")
         temporary: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(dir=INSTANT_DIR, prefix=".pending-", suffix=".tmp", delete=False) as stream:
                 temporary = Path(stream.name)
                 stream.write(body)
                 stream.flush()
-            # Atomic no-replace link: the preannounced URL never serves a partial
-            # write and neither an existing file nor symlink is overwritten.
-            os.link(temporary, target)
+            if overwrite:
+                os.replace(temporary, target)
+            else:
+                # Atomic no-replace link: the preannounced URL never serves a partial
+                # write and neither an existing file nor symlink is overwritten.
+                os.link(temporary, target)
         except FileExistsError:
             raise ValueError("公開ファイルが既に存在します。再作成してください。") from None
         finally:
@@ -152,18 +165,18 @@ def _error(exc: Exception) -> dict[str, Any]:
     return result
 
 
-def deploy_instant_website(html_content: str, filename: str | None = None) -> dict[str, Any]:
+def deploy_instant_website(html_content: str, filename: str | None = None, overwrite: bool = False) -> dict[str, Any]:
     """Publish an exact caller-supplied payload; model registry uses prepare instead."""
     try:
-        return _publish(_plan(html_content, filename))
+        return _publish(_plan(html_content, filename, overwrite=overwrite))
     except Exception as exc:
         return _error(exc)
 
 
-def prepare_instant_website(html_content: str, filename: str | None = None) -> dict[str, Any]:
+def prepare_instant_website(html_content: str, filename: str | None = None, overwrite: bool = False) -> dict[str, Any]:
     """Model calls only stage the exact payload for owner confirmation, never publish."""
     try:
-        plan = _plan(html_content, filename)
+        plan = _plan(html_content, filename, overwrite=overwrite)
         return prepare_plan(plan)
     except Exception as exc:
         return _error(exc)

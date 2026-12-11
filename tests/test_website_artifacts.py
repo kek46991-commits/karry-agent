@@ -257,3 +257,74 @@ def test_publish_intent(prompt,expected):
 def test_website_publish_decision(prompt, awaiting, expected):
     from karry_agent.core import website_publish_decision
     assert website_publish_decision(prompt, awaiting_confirmation=awaiting) == expected
+
+
+def test_same_session_revision_overwrites_same_url_without_creating_new_url(env):
+    from karry_agent.core import _EXISTING_WEBSITE_FILENAME, _EXISTING_WEBSITE_HTML
+
+    _, fake_s3 = env
+    v1_html = '<!doctype html><html lang="ja"><body><h1>初回ページ</h1></body></html>'
+    v2_html = '<!doctype html><html lang="ja"><body><h1>修正版ページ</h1></body></html>'
+    observed: list[tuple[str | None, str | None]] = []
+
+    class RevisionAgent:
+        def __init__(self):
+            self.calls = 0
+
+        def run(self, prompt, private_mode=False, current_prompt=None, images=None):
+            self.calls += 1
+            existing_fn = _EXISTING_WEBSITE_FILENAME.get()
+            existing_html = _EXISTING_WEBSITE_HTML.get()
+            observed.append((existing_fn, existing_html))
+            if self.calls == 1:
+                prepared = sites.prepare_instant_website(v1_html, 'portfolio.html')
+                return AgentResult('プレビューを用意しました。', 1, 1,
+                                   [ExecutionEvent(1, 'deploy_instant_website', {'html_content': v1_html}, prepared, 1.0)],
+                                   status='needs_user_action')
+            prepared = sites.prepare_instant_website(v2_html, existing_fn, overwrite=True)
+            return AgentResult('修正版のプレビューを用意しました。', 1, 1,
+                               [ExecutionEvent(1, 'deploy_instant_website', {'html_content': v2_html, 'filename': existing_fn, 'overwrite': True}, prepared, 1.0)],
+                               status='needs_user_action')
+
+    def published_files():
+        return sorted(p.name for p in sites.INSTANT_DIR.glob('*.html')) if sites.INSTANT_DIR.exists() else []
+
+    agent = RevisionAgent()
+    web.app.dependency_overrides[web.get_agent] = lambda: agent
+    client = TestClient(web.app)
+    sid = client.post('/api/sessions', headers=HEADERS, json={}).json()['session_id']
+
+    # 1. Create v1 (preview only, unpublished)
+    created = client.post('/api/chat', headers=HEADERS, json={'session_id': sid, 'prompt': 'ポートフォリオページを作成して'}).json()
+    assert created['status'] == 'needs_user_action'
+    v1_meta = created['artifacts'][0]
+    filename = v1_meta['filename']
+    assert published_files() == []
+
+    # 2. Approve v1 -> published at /static/instant/<filename>
+    published_v1 = client.post('/api/chat', headers=HEADERS, json={'session_id': sid, 'prompt': 'はい、公開して'}).json()
+    assert published_v1['status'] == 'completed'
+    public_url = published_v1['latest_url']
+    assert public_url.endswith('/static/instant/' + filename)
+    assert client.get('/static/instant/' + filename).text == v1_html
+    assert published_files() == [filename]
+
+    # 3. Request revision -> reuses the exact same filename, does NOT auto-publish, does NOT create a new URL
+    revised = client.post('/api/chat', headers=HEADERS, json={'session_id': sid, 'prompt': 'タイトルを修正版ページに変えて'}).json()
+    assert revised['status'] == 'needs_user_action'
+    assert observed[1] == (filename, v1_html)
+    assert client.get('/static/instant/' + filename).text == v1_html
+    assert published_files() == [filename]
+
+    # 4. Approve v2 -> overwrites the exact same URL in place with v2 HTML
+    published_v2 = client.post('/api/chat', headers=HEADERS, json={'session_id': sid, 'prompt': 'はい'}).json()
+    assert published_v2['status'] == 'completed'
+    assert published_v2['latest_url'] == public_url
+    assert client.get('/static/instant/' + filename).text == v2_html
+    assert published_files() == [filename]
+
+    session_state = client.get('/api/sessions/' + sid, headers=HEADERS).json()
+    assert session_state['latest_url'] == public_url
+    assert len(session_state['artifacts']) == 1
+    assert session_state['artifacts'][0]['filename'] == filename
+    assert session_state['artifacts'][0]['state'] == 'published'

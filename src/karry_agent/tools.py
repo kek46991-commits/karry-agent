@@ -136,13 +136,21 @@ def browse_path(path: str = ".", max_entries: int = 100) -> dict[str, Any]:
     return {"error": "path not found", "path": str(target)}
 
 
-def write_file(path: str, content: str) -> dict[str, Any]:
+def write_file(path: str, content: str, overwrite: bool = False) -> dict[str, Any]:
     target = _safe_path(path, ensure_workspace=True)
-    if target.exists():
-        return {"error": "refusing to overwrite existing file; ask the user first", "path": str(target)}
+    if target.exists() and target.is_dir():
+        return {"error": "path is a directory", "path": str(target)}
+    existed = target.exists()
+    if existed and not overwrite:
+        return {"error": "refusing to overwrite existing file; pass overwrite=true or use update_file to update it", "path": str(target)}
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
-    return {"path": str(target), "bytes": target.stat().st_size}
+    return {"path": str(target), "bytes": target.stat().st_size, "overwritten": existed}
+
+
+def update_file(path: str, content: str) -> dict[str, Any]:
+    """ワークスペース内の既存ファイルを上書き更新する（存在しない場合は新規作成）。"""
+    return write_file(path, content, overwrite=True)
 
 
 def append_text_file(path: str, content: str) -> dict[str, Any]:
@@ -616,7 +624,7 @@ def build_default_registry() -> ToolRegistry:
     registry.register("run_local_script", "ワークスペース内の Python スクリプトを実行する", {"type": "object", "properties": {"path": string_param, "args": {"type": "array", "items": string_param}, "timeout": {"type": "integer", "minimum": 1, "maximum": 30}}, "required": ["path"]}, run_local_script)
     registry.register("web_search", "Web を検索し、概要と URL を返す", {"type": "object", "properties": {"query": string_param, "max_results": {"type": "integer", "minimum": 1, "maximum": 10}}, "required": ["query"]}, web_search)
     registry.register("fetch_and_summarize_url", "公開URLのページを1回取得し、タイトル・本文3000文字・見出し・構造を抽出する。URLの解析・改善提案は検索や再取得を繰り返さずこの結果から回答する", {"type": "object", "properties": {"url": string_param}, "required": ["url"]}, fetch_and_summarize_url)
-    registry.register("deploy_instant_website", "HTML成果物の即時URL公開を準備する。生成HTML全文・公開先・persistenceを提示し所有者が確認後に公開する。既定は管理者設定済みR2/S3への永続保存。Git push不要。設定不足時はエラー。localの明示一時モードは再起動で消える", {"type": "object", "properties": {"html_content": string_param, "filename": string_param}, "required": ["html_content"]}, prepare_instant_website)
+    registry.register("deploy_instant_website", "HTML成果物の即時URL公開を準備する。生成HTML全文・公開先・persistenceを提示し所有者が確認後に公開する。既存ページの修正時は同じfilenameとoverwrite=trueを指定して同一URLのまま更新する。既定は管理者設定済みR2/S3への永続保存。Git push不要。設定不足時はエラー。localの明示一時モードは再起動で消える", {"type": "object", "properties": {"html_content": string_param, "filename": string_param, "overwrite": {"type": "boolean", "description": "既存の公開ファイル（filename）を同一URLのまま上書き更新する場合は true"}}, "required": ["html_content"]}, prepare_instant_website)
     registry.register(
         "get_weather",
         "指定地域の現在の天気をOpen-Meteoから取得する。天気、気温、湿度、風速を尋ねられたら使う",
@@ -677,9 +685,12 @@ def build_default_registry() -> ToolRegistry:
     # Both filepath (supplied interface) and path (existing model/API clients) work.
     registry.register("read_file", "ワークスペース内のUTF-8ファイルを読む。filepathまたはpathが必要",
                       {"type": "object", "properties": {"filepath": string_param, "path": string_param}}, integrated.read_file)
-    registry.register("write_file", "ワークスペース内に新規ファイルを作成。上書きしない。filepathまたはpathが必要",
+    registry.register("write_file", "ワークスペース内にファイルを作成・更新する。既存ファイルを上書き更新する場合は overwrite=true を指定。filepathまたはpathが必要",
                       {"type": "object", "properties": {"filepath": string_param, "path": string_param,
-                       "content": string_param}, "required": ["content"]}, integrated.write_file)
+                       "content": string_param, "overwrite": {"type": "boolean", "description": "既存ファイルを上書き更新する場合は true"}}, "required": ["content"]}, integrated.write_file)
+    registry.register("update_file", "ワークスペース内の既存ファイルを上書き更新する（存在しない場合は新規作成）。修正時は新規ファイルを作らず既存ファイルを上書きする。filepathまたはpathが必要",
+                      {"type": "object", "properties": {"filepath": string_param, "path": string_param,
+                       "content": string_param}, "required": ["content"]}, integrated.update_file)
     registry.register("execute_command", "コマンドを実行。既定は既存allowlist。任意シェルは隔離環境の明示設定が必要",
                       {"type": "object", "properties": {"command": string_param}, "required": ["command"]}, integrated.execute_command)
     registry.register("list_dir", "ワークスペース内ディレクトリ直下を一覧する",

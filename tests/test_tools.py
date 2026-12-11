@@ -80,3 +80,31 @@ def test_missing_workspace_root_is_created_without_directory_not_found(tmp_path,
 
     cmd = tools.run_command("pwd")
     assert cmd["returncode"] == 0 and str(missing_root.resolve()) in cmd["stdout"]
+
+
+def test_write_file_overwrite_and_update_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("KARRY_WORKSPACE", str(tmp_path))
+    registry = build_default_registry()
+    assert "update_file" in registry.tools
+    assert "overwrite" in registry.tools["write_file"].declaration["parameters"]["properties"]
+
+    first = registry.execute("write_file", {"path": "page.html", "content": "<h1>v1</h1>"})
+    assert first["overwritten"] is False
+    assert (tmp_path / "page.html").read_text(encoding="utf-8") == "<h1>v1</h1>"
+
+    refused = registry.execute("write_file", {"path": "page.html", "content": "<h1>v2</h1>"})
+    assert "error" in refused
+    assert (tmp_path / "page.html").read_text(encoding="utf-8") == "<h1>v1</h1>"
+
+    overwritten = registry.execute("write_file", {"path": "page.html", "content": "<h1>v2</h1>", "overwrite": True})
+    assert "error" not in overwritten and overwritten["overwritten"] is True
+    assert (tmp_path / "page.html").read_text(encoding="utf-8") == "<h1>v2</h1>"
+
+    updated = registry.execute("update_file", {"path": "page.html", "content": "<h1>v3</h1>"})
+    assert "error" not in updated and updated["overwritten"] is True
+    assert (tmp_path / "page.html").read_text(encoding="utf-8") == "<h1>v3</h1>"
+    assert [p.name for p in tmp_path.iterdir()] == ["page.html"]
+
+    created_via_update = registry.execute("update_file", {"filepath": "new.html", "content": "<p>created</p>"})
+    assert "error" not in created_via_update and created_via_update["overwritten"] is False
+    assert (tmp_path / "new.html").read_text(encoding="utf-8") == "<p>created</p>"

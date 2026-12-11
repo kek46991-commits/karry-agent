@@ -144,7 +144,7 @@ class S3WebsiteStore:
         self.config = config
         self.client = client if client is not None else _client(config)
 
-    def put(self, filename: str, body: bytes, *, max_files: int = 128, max_total_bytes: int = 32 * 1024 * 1024) -> str:
+    def put(self, filename: str, body: bytes, *, max_files: int = 128, max_total_bytes: int = 32 * 1024 * 1024, overwrite: bool = False) -> str:
         key = self.config.key(filename)
         if not body or len(body) > MAX_HTML_BYTES:
             raise StorageError("HTML容量は512 KiB以内にしてください。", "invalid_content")
@@ -153,11 +153,22 @@ class S3WebsiteStore:
             # One bounded listing is sufficient for the deliberately small store.
             listing = self.client.list_objects_v2(Bucket=self.config.bucket, Prefix=self.config.prefix, MaxKeys=max_files + 1)
             entries = listing.get("Contents", [])
-            if listing.get("IsTruncated") or len(entries) >= max_files or sum(int(e.get("Size", 0)) for e in entries) + len(body) > max_total_bytes:
+            existing_size = sum(int(e.get("Size", 0)) for e in entries if e.get("Key") == key) if overwrite else 0
+            replacing = overwrite and any(e.get("Key") == key for e in entries)
+            if listing.get("IsTruncated") or (not replacing and len(entries) >= max_files) or sum(int(e.get("Size", 0)) for e in entries) - existing_size + len(body) > max_total_bytes:
                 raise StorageError("永続公開領域の容量上限に達しています。", "storage_capacity")
-            self.client.put_object(Bucket=self.config.bucket, Key=key, Body=body,
-                ContentType="text/html; charset=utf-8", CacheControl="no-store", IfNoneMatch="*",
-                ContentMD5=base64.b64encode(hashlib.md5(body).digest()).decode(), Metadata={"sha256": sha})
+            put_kwargs: dict[str, Any] = {
+                "Bucket": self.config.bucket,
+                "Key": key,
+                "Body": body,
+                "ContentType": "text/html; charset=utf-8",
+                "CacheControl": "no-store",
+                "ContentMD5": base64.b64encode(hashlib.md5(body).digest()).decode(),
+                "Metadata": {"sha256": sha},
+            }
+            if not overwrite:
+                put_kwargs["IfNoneMatch"] = "*"
+            self.client.put_object(**put_kwargs)
             head = self.client.head_object(Bucket=self.config.bucket, Key=key)
             if head.get("ContentLength") != len(body) or head.get("Metadata", {}).get("sha256") != sha or not str(head.get("ContentType", "")).startswith("text/html"):
                 raise StorageError("永続ストレージへの保存検証に失敗しました。成功として返しません。", "storage_integrity")

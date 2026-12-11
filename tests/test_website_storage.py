@@ -363,3 +363,16 @@ def test_read_without_declared_size_is_rejected_and_stream_closed(fake,monkeypat
     monkeypatch.setattr(fake,'get_object',Mock(return_value={'ContentType':'text/html','Metadata':{},'Body':stream}))
     assert TestClient(web.app).get('/static/instant/'+NAME).status_code==503
     assert stream.closed
+
+
+def test_put_overwrite_replaces_same_key_and_same_url_without_new_object(fake):
+    v1 = sites.deploy_instant_website(HTML)
+    assert v1['success'] and fake.put_calls[0]['IfNoneMatch'] == '*'
+    updated_html = '<!doctype html><html><body><h1>Updated v2</h1></body></html>'
+    v2 = sites.deploy_instant_website(updated_html, filename=v1['filename'], overwrite=True)
+    assert v2['success']
+    assert v2['filename'] == v1['filename']
+    assert v2['public_url'] == v1['public_url']
+    assert 'IfNoneMatch' not in fake.put_calls[1]
+    assert len(fake.objects) == 1
+    assert TestClient(web.app).get('/static/instant/' + v1['filename']).text == updated_html

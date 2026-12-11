@@ -321,3 +321,44 @@ def test_analysis_of_an_image_is_not_an_image_request_but_html_as_a_topic_is():
     from karry_agent.core import _is_image_request
     assert not _is_image_request("自己紹介スライド画像を分析して、改善案を作って")
     assert _is_image_request("HTML入門ポスターを画像にして") and not _is_website_creation_request("HTML入門ポスターを画像にして")
+
+
+def test_system_instruction_mandates_overwrite_and_same_url_updates():
+    from karry_agent.core import SYSTEM_INSTRUCTION
+    assert "overwrite=True" in SYSTEM_INSTRUCTION
+    assert "update_file" in SYSTEM_INSTRUCTION
+    assert "同一URL" in SYSTEM_INSTRUCTION
+
+
+def test_revision_in_same_session_reuses_filename_with_overwrite():
+    from karry_agent.core import website_revision_context
+
+    existing_filename = "site_" + "a" * 32 + ".html"
+    updated_html = "<!doctype html><html lang='ja'><body><h1>修正版タイトル</h1><p>同一URLで更新された内容です。</p></body></html>"
+    registry, prepare = registry_with_prepare()
+    client, generator = fake_client(model_response(text_part(updated_html)))
+
+    with website_revision_context(existing_filename, HTML):
+        result = AgentCore(client=client, registry=registry).run("タイトルを修正して赤に変えて")
+
+    assert result.status == "needs_user_action"
+    assert prepare.call_count == 1
+    assert prepare.call_args.kwargs["filename"] == existing_filename
+    assert prepare.call_args.kwargs["overwrite"] is True
+    assert HTML in generator.call_args.kwargs["contents"][0].parts[0].text
+
+
+def test_explicit_new_page_request_does_not_overwrite_existing_filename():
+    from karry_agent.core import website_revision_context
+
+    existing_filename = "site_" + "b" * 32 + ".html"
+    registry, prepare = registry_with_prepare()
+    client, _ = fake_client(model_response(text_part(HTML)))
+
+    with website_revision_context(existing_filename, HTML):
+        result = AgentCore(client=client, registry=registry).run("別の新しいWebページを作成して")
+
+    assert result.status == "needs_user_action"
+    assert prepare.call_count == 1
+    assert "filename" not in prepare.call_args.kwargs
+    assert "overwrite" not in prepare.call_args.kwargs

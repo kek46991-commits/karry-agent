@@ -359,6 +359,10 @@ class S3TaskRepository:
             for row in outbox:
                 if row["filename"] == intent["filename"]:
                     if row["sha256"] != intent["sha256"] or row["public_url"] != intent["public_url"]:
+                        if plan.get("overwrite") and row["public_url"] == intent["public_url"]:
+                            row["sha256"] = intent["sha256"]
+                            row["created_at"] = intent["created_at"]
+                            return value
                         raise TaskStorageError("公開復旧記録と内容が一致しません。", "storage_integrity")
                     return value
             if len(outbox) >= 20:
@@ -371,14 +375,23 @@ class S3TaskRepository:
         def acknowledge(value):
             self._validate(value, sid)
             outbox = value.get("publication_outbox", [])
+            published_sha: str | None = None
             for intent in outbox:
                 if intent["filename"] == filename and intent["created_at"] >= value.get("latest_publication_at", 0):
                     value["latest_url"] = intent["public_url"]
                     value["latest_publication_at"] = intent["created_at"]
                 if intent['filename'] == filename:
+                    published_sha = intent['sha256']
                     for artifact in value.get('website_artifacts', {}).values():
                         if artifact['plan']['filename'] == filename and artifact['plan']['sha256'] == intent['sha256']:
                             artifact['state'] = 'published'
+            if published_sha is not None and isinstance(value.get('website_artifacts'), dict):
+                superseded = [
+                    aid for aid, artifact in value['website_artifacts'].items()
+                    if artifact['plan']['filename'] == filename and artifact['plan']['sha256'] != published_sha
+                ]
+                for aid in superseded:
+                    value['website_artifacts'].pop(aid, None)
             value["publication_outbox"] = [row for row in outbox if row["filename"] != filename]
             return value
         return self._cas(self._key(sid), None, acknowledge)

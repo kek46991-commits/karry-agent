@@ -33,7 +33,13 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, model_vali
 from karry_agent.calendar_secrets import calendar_secret_status
 from karry_agent import agent_loop
 from karry_agent.core import AgentCore, AgentMetrics, AgentResult, gemini_status as _gemini_status
-from karry_agent.core import PUBLISH_CONFIRMATION_PROMPT, _is_html_request, is_publish_request, website_publish_decision
+from karry_agent.core import (
+    PUBLISH_CONFIRMATION_PROMPT,
+    _is_html_request,
+    is_publish_request,
+    website_publish_decision,
+    website_revision_context,
+)
 from karry_agent.memory import ConversationMemory
 from karry_agent.privacy import PrivateModeSession, has_passphrase
 from karry_agent.tools import add_calendar_event, build_default_registry
@@ -396,6 +402,7 @@ class MessageRequest(SecretRequest):
 class InstantWebsitePayload(BaseModel):
     html_content: str = Field(..., min_length=1, max_length=instant_website.MAX_HTML_BYTES)
     filename: str | None = Field(default=None, max_length=200)
+    overwrite: bool = False
 
 
 class InstantWebsiteConfirmation(BaseModel):
@@ -738,9 +745,14 @@ def _remember_published_website(session_id: str | None, result: dict[str, Any]) 
         else:
             result["history_persistence"] = "ephemeral"
             with website_artifacts.LOCK:
-                for artifact in website_artifacts.MEMORY.get(session_id, {}).values():
+                records = website_artifacts.MEMORY.get(session_id, {})
+                published_sha = result.get("sha256")
+                for aid, artifact in list(records.items()):
                     if artifact['plan']['filename'] == result['filename']:
-                        artifact['state'] = 'published'
+                        if published_sha is None or artifact['plan']['sha256'] == published_sha:
+                            artifact['state'] = 'published'
+                        else:
+                            records.pop(aid, None)
         with _STATE_LOCK:
             _PENDING_WEBSITE_CONFIRM.pop(session_id, None)
             if session_id in _SESSION_META:
@@ -1011,7 +1023,15 @@ def _execute_locked(request: RunRequest, agent: AgentCore | None, images: list[d
             current_prompt = request.prompt
             if agent is None:
                 agent = app.dependency_overrides.get(get_agent, get_agent)()
-            result = _run_agent(agent, prompt, private_mode, current_prompt=current_prompt, images=images)
+            existing_filename, existing_html = (None, None)
+            if not private_mode:
+                existing_records = _session_website_records(session_id)
+                if existing_records:
+                    latest_artifact = max(existing_records.values(), key=lambda item: item["created_at"])
+                    existing_filename = latest_artifact["plan"]["filename"]
+                    existing_html = latest_artifact["plan"]["html_content"]
+            with website_revision_context(existing_filename, existing_html):
+                result = _run_agent(agent, prompt, private_mode, current_prompt=current_prompt, images=images)
     except ValueError as exc:
         with _STATE_LOCK:
             _RUNS[run_id]["status"] = "failed"
@@ -1769,7 +1789,7 @@ def execute_agent_tool(request: ToolRequest) -> dict[str, Any]:
                 with _STATE_LOCK:
                     if request.session_id not in _SESSIONS:
                         raise HTTPException(status_code=404, detail="Session not found")
-        if set(request.arguments) - {"html_content", "filename"}:
+        if set(request.arguments) - {"html_content", "filename", "overwrite"}:
             raise HTTPException(status_code=400, detail="invalid publication arguments")
         try:
             payload = InstantWebsitePayload(**request.arguments)
@@ -1777,7 +1797,7 @@ def execute_agent_tool(request: ToolRequest) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail="invalid HTML publication payload") from None
         if request.session_id and task_persistence.mode() == "s3":
             try:
-                plan = instant_website._plan(payload.html_content, payload.filename)
+                plan = instant_website._plan(payload.html_content, payload.filename, overwrite=payload.overwrite)
                 task_persistence.repository().stage_publication(request.session_id, plan)
                 result = instant_website._publish(plan)
             except task_persistence.TaskStorageError:
@@ -1785,7 +1805,7 @@ def execute_agent_tool(request: ToolRequest) -> dict[str, Any]:
             except Exception as exc:
                 result = instant_website._error(exc)
         else:
-            result = instant_website.deploy_instant_website(payload.html_content, payload.filename)
+            result = instant_website.deploy_instant_website(payload.html_content, payload.filename, overwrite=payload.overwrite)
         _remember_published_website(request.session_id, result)
         return {"tool_name": request.tool_name, "result": result}
     return {"tool_name": request.tool_name, "result": mask_secrets(dispatch_tool(request.tool_name, request.arguments))}

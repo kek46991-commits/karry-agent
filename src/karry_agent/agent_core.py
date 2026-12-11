@@ -64,17 +64,22 @@ def read_file(filepath: str | None = None, *, path: str | None = None) -> dict[s
         return {"status": "error", "error": type(exc).__name__, "error_type": "Execution_Error"}
 
 
-def write_file(filepath: str | None = None, content: str = "", *, path: str | None = None) -> dict[str, Any]:
-    """Create a workspace file without removing the existing overwrite protection."""
+def write_file(filepath: str | None = None, content: str = "", *, path: str | None = None, overwrite: bool = False) -> dict[str, Any]:
+    """Create or overwrite a workspace file (overwrite requires overwrite=True)."""
     try:
         if filepath is not None and path is not None and filepath != path:
             raise ValueError("filepath and path conflict")
         if filepath is None and path is None:
             raise ValueError("filepath or path is required")
         target = filepath if filepath is not None else path
-        return {**_normalize(existing.write_file(target, content)), "filepath": target}
+        return {**_normalize(existing.write_file(target, content, overwrite=overwrite)), "filepath": target}
     except Exception as exc:
         return {"status": "error", "error": type(exc).__name__, "error_type": "Execution_Error"}
+
+
+def update_file(filepath: str | None = None, content: str = "", *, path: str | None = None) -> dict[str, Any]:
+    """Overwrite an existing workspace file in place (or create it if missing)."""
+    return write_file(filepath=filepath, content=content, path=path, overwrite=True)
 
 
 def list_dir(dirpath: str = ".") -> dict[str, Any]:
