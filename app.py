@@ -33,6 +33,7 @@ from pydantic import AliasChoices, BaseModel, Field, field_validator, model_vali
 from karry_agent.calendar_secrets import calendar_secret_status
 from karry_agent import agent_loop
 from karry_agent.core import AgentCore, AgentMetrics, AgentResult, gemini_status as _gemini_status
+from karry_agent.llm_client import llm_status as _llm_status
 from karry_agent.core import _is_html_request, is_publish_request
 from karry_agent.memory import ConversationMemory
 from karry_agent.privacy import PrivateModeSession, has_passphrase
@@ -1513,6 +1514,11 @@ def device_service_worker():
 @app.get("/api/gemini/status", dependencies=[Depends(require_tool_auth)])
 def gemini_status():
     return JSONResponse(_gemini_status(), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/llm/status", dependencies=[Depends(require_tool_auth)])
+def llm_status():
+    return JSONResponse(_llm_status(), headers={"Cache-Control": "no-store"})
 
 
 class LoginRequest(BaseModel):

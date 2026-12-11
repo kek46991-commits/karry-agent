@@ -181,7 +181,8 @@ def test_light_provider_from_env(monkeypatch):
 
 
 def test_ollama_provider_from_env(monkeypatch):
-    for key in ("OPENAI_BASE_URL", "OPENAI_API_KEY", "LLM_MODEL", "KARRY_LIGHT_MODEL"):
+    for key in ("OPENAI_BASE_URL", "OPENAI_API_KEY", "LLM_MODEL", "KARRY_LIGHT_MODEL", "OLLAMA_BASE_URL", "OLLAMA_HOST",
+                "OLLAMA_MODEL", "OLLAMA_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("KARRY_LIGHT_PROVIDER", "ollama")
     provider = LightProvider.from_env()
@@ -190,6 +191,10 @@ def test_ollama_provider_from_env(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "qwen2.5")
     provider = LightProvider.from_env()
     assert (provider.base_url, provider.model) == ("http://gpu-box:11434/v1", "qwen2.5")
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://ollama-host:11434")
+    monkeypatch.setenv("OLLAMA_MODEL", "llama3.1")
+    provider = LightProvider.from_env()
+    assert (provider.base_url, provider.model) == ("http://ollama-host:11434/v1", "llama3.1")
 
 
 @pytest.mark.parametrize("raw", ["-1", "201", "x"])
