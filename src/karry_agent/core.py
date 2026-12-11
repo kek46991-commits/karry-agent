@@ -193,7 +193,13 @@ _PUBLISH_RE = re.compile(
     re.IGNORECASE)
 _QUOTED_RE = re.compile(r"「[^」]*」|『[^』]*』|\"[^\"]*\"|“[^”]*”|'[^']*'")
 _PUBLISH_META_RE = re.compile(r"翻訳|英語で|英訳|意味|とは|何と言|なんて言|言い方|使い方|方法|手順|やり方|どうやって|どうすれば|仕組み|できますか|できる？|\b(?:how|what|translate|meaning)\b", re.IGNORECASE)
-_NO_PUBLISH_RE = re.compile(r"公開(?:は|を)?(?:しない|しなくて|しなく|不要|せず|しません|やめ|待って|まだ)|URL(?:は|を)?(?:不要|いらない)|\b(?:don't|do\s+not)\s+publish\b", re.IGNORECASE)
+_NO_PUBLISH_RE = re.compile(
+    r"(?:公開|デプロイ)(?:は|を)?(?:しない|しなくて|しなく|不要|せず|しません|やめ|待って|まだ|したくな|してほしくな|して欲しくな|してほしくあり|して欲しくあり|結構|いらない|だめ|ダメ|NG|なし|無し)"
+    r"|URL(?:は|を)?(?:不要|いらない|発行しな|発行せず|出さな|作らな|まだ)"
+    r"|まだ(?:公開|デプロイ|URL)"
+    r"|\b(?:don't|do\s+not|not|never|cancel|stop)\s+(?:publish|deploy|go\s+live)\b",
+    re.IGNORECASE,
+)
 
 
 _PUBLISH_CONFIRM_YES_EXACT = {
@@ -212,7 +218,15 @@ _PUBLISH_CANCEL_EXACT = {
     "やめて", "やめます", "待って", "待ってください", "不要", "いらない", "結構です",
 }
 _PUBLISH_DECLINE_PREFIX_RE = re.compile(
-    r"^(?:いいえ|いや|no\b|nope\b|キャンセル|まだ|公開(?:は|を)?(?:しない|しません|しないで|やめ|待って|不要))",
+    r"^(?:いいえ|いや|no\b|nope\b|キャンセル|まだ|公開(?:は|を)?(?:しない|しません|しないで|やめ|待って|不要|したくな|してほしくな|して欲しくな|してほしくあり|して欲しくあり))",
+    re.IGNORECASE,
+)
+_PUBLISH_CANCEL_STRIP_RE = re.compile(
+    r"(?:いいえ|いや|no\b|nope\b|cancel\b|not\s+yet\b|キャンセル|取消|取り消し|まだ|今は|とりあえず|一旦|いったん|"
+    r"(?:外部(?:向け)?(?:に|の)?)?(?:公開|デプロイ)(?:は|を)?(?:しないで(?:ください)?|しない(?:で)?|しなくていい|しなくて大丈夫|しなくて|しなく|不要|せず|しません|やめ(?:て|ます)?|待って(?:ください)?|まだ|したくな(?:い|いです)|してほしくな(?:い|いです)|して欲しくな(?:い|いです)|してほしくありません|して欲しくありません|結構(?:です)?|いらない|だめ|ダメ|NG|なし|無し)?|"
+    r"URL(?:は|を)?(?:不要|いらない|発行しな(?:い|いで|いです)|発行しません|出さな(?:い|いで)|まだ)?|"
+    r"(?:もう少し)?(?:修正|直し)(?:たい|たいです)?|"
+    r"やめて(?:ください)?|待って(?:ください)?|不要|いらない|結構|ください|お願い(?:します)?|です|ます|ません|ね|よ|[\s　。、，,!！?？・]+)",
     re.IGNORECASE,
 )
 
@@ -223,7 +237,9 @@ def is_publish_request(prompt: str) -> bool:
     if _PUBLISH_META_RE.search(text):
         return False
     unquoted = _QUOTED_RE.sub("", text)
-    return bool(_PUBLISH_RE.search(unquoted)) and not _NO_PUBLISH_RE.search(unquoted)
+    if _NO_PUBLISH_RE.search(unquoted) or _PUBLISH_DECLINE_PREFIX_RE.search(unquoted.strip()):
+        return False
+    return bool(_PUBLISH_RE.search(unquoted))
 
 
 def website_publish_decision(prompt: str, *, awaiting_confirmation: bool = False) -> str | None:
@@ -231,16 +247,18 @@ def website_publish_decision(prompt: str, *, awaiting_confirmation: bool = False
     text = (prompt or "").strip()
     if not text:
         return None
+    unquoted = _QUOTED_RE.sub("", text)
+    normalized = re.sub(r"[\s　。、，,!！?？・]+", "", text.lower())
+    if awaiting_confirmation:
+        if normalized in _PUBLISH_CANCEL_EXACT:
+            return "cancel"
+        if _NO_PUBLISH_RE.search(unquoted) or _PUBLISH_DECLINE_PREFIX_RE.search(unquoted.strip()):
+            remainder = _PUBLISH_CANCEL_STRIP_RE.sub("", unquoted).strip()
+            return "cancel" if not remainder else "revise"
     if is_publish_request(text):
         return "confirm"
     if not awaiting_confirmation:
         return None
-    normalized = re.sub(r"[\s　。、，,!！?？・]+", "", text.lower())
-    if normalized in _PUBLISH_CANCEL_EXACT:
-        return "cancel"
-    unquoted = _QUOTED_RE.sub("", text)
-    if _NO_PUBLISH_RE.search(unquoted) or _PUBLISH_DECLINE_PREFIX_RE.search(unquoted.strip()):
-        return "revise"
     if normalized in _PUBLISH_CONFIRM_YES_EXACT:
         return "confirm"
     return None
