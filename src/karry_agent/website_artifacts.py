@@ -15,6 +15,8 @@ LOCK = threading.RLock()
 
 def make(artifact_id: str, plan: dict) -> dict:
     safe_plan = {key: copy.deepcopy(plan[key]) for key in ('html_content','filename','sha256','public_url','size_bytes','persistence','_storage_identity')}
+    if plan.get('overwrite'):
+        safe_plan['overwrite'] = True
     row = {'id':artifact_id,'state':'draft','created_at':time.time(),'plan':safe_plan}
     validate({artifact_id:row})
     return row
@@ -58,6 +60,8 @@ def source(row: dict, sid: str) -> dict:
 def verified_document(document: dict) -> dict:
     """Availability is a read-time fact, not permanent proof from an earlier publication."""
     result=copy.deepcopy(document)
+    valid_urls: set[str] = set()
+    invalid_urls: set[str] = set()
     for row in result.get('website_artifacts',{}).values():
         if row['state']!='published':
             continue
@@ -69,8 +73,11 @@ def verified_document(document: dict) -> dict:
                 valid=body is not None and hashlib.sha256(body).hexdigest()==plan['sha256']
         except (storage.StorageError,OSError,ValueError):
             valid=False
-        if not valid:
+        if valid:
+            valid_urls.add(plan['public_url'])
+        else:
             row['state']='unavailable'
-            if result.get('latest_url')==plan['public_url']:
-                result['latest_url']=''
+            invalid_urls.add(plan['public_url'])
+    if result.get('latest_url') in invalid_urls and result.get('latest_url') not in valid_urls:
+        result['latest_url']=''
     return result
