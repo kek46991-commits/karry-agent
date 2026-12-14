@@ -847,3 +847,54 @@ test('agent replies turn https URLs into safe links; user text and other schemes
   assert.equal(links[0].getAttribute('rel'),'noopener noreferrer');assert.equal(el.querySelector('img'),null);
   assert.equal(s.win.addMessage('user','https://example.com').querySelector('a'),null);s.dom.window.close();
 });
+
+function readBlobBytes(win,blob){
+  return new Promise((resolve,reject)=>{const reader=new win.FileReader();reader.onload=()=>resolve(Buffer.from(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsArrayBuffer(blob);});
+}
+
+test('CSV replies show one download button that exports UTF-8 BOM export.csv',async()=>{
+  const csvReply='以下がCSVデータです。\n\n```csv\n名前,メール,会社\n田中太郎,tanaka@example.com,"株式会社A, 東京"\n佐藤花子,sato@example.com,株式会社B\n```\n\nExcelで開けます。';
+  const s=setup({saved:'a',sessions:[['a',{session_id:'a',title:'CSV',messages:[{role:'user',content:'顧客一覧をCSVにして'},{role:'assistant',content:csvReply}],latest_url:'',last_run:null,persistence:'durable'}]]});
+  const created=[];const clicked=[];
+  s.win.URL.createObjectURL=blob=>{created.push(blob);return 'blob:csv-1';};
+  s.win.URL.revokeObjectURL=()=>{};
+  const origClick=s.win.HTMLAnchorElement.prototype.click;
+  s.win.HTMLAnchorElement.prototype.click=function(){clicked.push({href:this.href,download:this.download});};
+  s.authenticate();await s.win.connectSessions();
+  const buttons=[...s.doc.querySelectorAll('#messages .csv-download')];
+  assert.equal(buttons.length,1);
+  buttons[0].click();
+  assert.equal(created.length,1);
+  assert.equal(created[0].type,'text/csv;charset=utf-8');
+  const bytes=await readBlobBytes(s.win,created[0]);
+  assert.deepEqual([...bytes.subarray(0,3)],[0xef,0xbb,0xbf]);
+  assert.equal(bytes.toString('utf8'),'\uFEFF名前,メール,会社\n田中太郎,tanaka@example.com,"株式会社A, 東京"\n佐藤花子,sato@example.com,株式会社B');
+  assert.deepEqual(clicked,[{href:'blob:csv-1',download:'export.csv'}]);
+  s.win.HTMLAnchorElement.prototype.click=origClick;
+  s.dom.window.close();
+});
+
+test('plain and generic-fenced CSV replies show a download button only when CSV was requested',async()=>{
+  const s=setup();
+  const created=[];
+  s.win.URL.createObjectURL=blob=>{created.push(blob);return 'blob:csv';};
+  s.win.URL.revokeObjectURL=()=>{};
+  s.win.HTMLAnchorElement.prototype.click=function(){};
+
+  const plain=s.win.addMessage('agent','CSV出力結果です。\n\n名前,年齢\n"山田, 太郎",30\n佐藤花子,25\n\n以上です。','CSV出力して');
+  assert.equal(plain.querySelectorAll('.csv-download').length,1);
+  plain.querySelector('.csv-download').click();
+  assert.equal((await readBlobBytes(s.win,created.at(-1))).toString('utf8'),'\uFEFF名前,年齢\n"山田, 太郎",30\n佐藤花子,25');
+
+  const genericFence=s.win.addMessage('agent','```\n\uFEFFa,b\n1,2\n```','CSV作成');
+  assert.equal(genericFence.querySelectorAll('.csv-download').length,1);
+  genericFence.querySelector('.csv-download').click();
+  assert.equal((await readBlobBytes(s.win,created.at(-1))).toString('utf8'),'\uFEFFa,b\n1,2');
+
+  const normalChat=s.win.addMessage('agent','Hello, world.\nNice to meet you, friend.','英語で挨拶して');
+  assert.equal(normalChat.querySelectorAll('.csv-download').length,0);
+
+  const noCsv=s.win.addMessage('agent','対象データがありませんでした。','CSVにして');
+  assert.equal(noCsv.querySelectorAll('.csv-download').length,0);
+  s.dom.window.close();
+});

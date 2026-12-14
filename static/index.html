@@ -15,7 +15,7 @@
     .stop-speech{border:1px solid #c0566a;background:#3a1622;color:#ffd7de;border-radius:999px;padding:4px 12px;font:inherit;cursor:pointer}.voice-hint{color:#f2c46d;font-size:12px}
     form{border-top:1px solid var(--line);padding:15px;display:flex;gap:10px;align-items:stretch}textarea{flex:1;resize:vertical;min-height:52px;max-height:220px;border:1px solid #344766;border-radius:11px;padding:12px;background:#0c1426;color:var(--text);font:inherit}input[type="text"],input[type="password"]{padding:10px;background:#0c1426;color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}button{border:0;border-radius:11px;padding:0 18px;background:var(--accent);color:#071326;font-weight:800;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,a:focus-visible{outline:2px solid #9ec9ff;outline-offset:3px}.icon-button{min-width:42px;padding:0 10px;background:#263c61;color:var(--text);font-size:18px}.icon-button.active{background:#a34b67}.voice-options{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;padding:0 15px 12px}.voice-options input{accent-color:var(--accent)}.speech-settings{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}.speech-settings select{max-width:190px;background:#0c1426;color:var(--text);border:1px solid #344766;border-radius:8px;padding:3px 6px;font:inherit}.speech-settings input[type=range]{width:90px}
     aside{padding:18px}.metric{display:flex;justify-content:space-between;border-bottom:1px solid #202d47;padding:9px 0;color:var(--muted)}.metric strong{color:var(--text);font-variant-numeric:tabular-nums}.trace{margin-top:22px}.trace-list{max-height:280px;overflow:auto}.event{border-left:2px solid var(--accent);padding:8px 10px;margin:9px 0;background:#0d1629;border-radius:0 8px 8px 0;font-size:12px}.event .kind{color:var(--accent);font-weight:800}.loop-progress{margin-top:8px;font-size:12px;color:var(--muted)}.event pre{margin:4px 0 0;white-space:pre-wrap;color:#bdc9df;overflow-wrap:anywhere}.session{color:var(--muted);font-size:11px;word-break:break-all;margin-top:12px}.hint{color:var(--muted);font-size:12px;margin-top:14px}a{color:#8fc3ff}.auth{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}.auth input{width:min(100%,360px)}.auth button{padding:10px 16px}.auth label{width:100%}[hidden]{display:none!important}
-    .attachments{padding:12px 15px 0;border-top:1px solid var(--line)}.attachments label{display:inline-block;padding:6px 12px;border:1px solid #4378c7;border-radius:8px;color:#a5cdff;cursor:pointer}.attachments input{max-width:230px;font-size:12px}.image-previews{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.image-card{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:8px;font-size:11px;max-width:100%;overflow-wrap:anywhere}.image-card img{width:64px;height:64px;object-fit:contain;background:#0b1020;border-radius:5px}.image-card button{padding:4px 8px}.history-image{display:block;max-width:100%;max-height:240px;object-fit:contain;margin:8px 0}.image-link{padding:4px 8px;margin-top:8px;font-size:11px}
+    .attachments{padding:12px 15px 0;border-top:1px solid var(--line)}.attachments label{display:inline-block;padding:6px 12px;border:1px solid #4378c7;border-radius:8px;color:#a5cdff;cursor:pointer}.attachments input{max-width:230px;font-size:12px}.image-previews{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.image-card{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid var(--line);border-radius:8px;font-size:11px;max-width:100%;overflow-wrap:anywhere}.image-card img{width:64px;height:64px;object-fit:contain;background:#0b1020;border-radius:5px}.image-card button{padding:4px 8px}.history-image{display:block;max-width:100%;max-height:240px;object-fit:contain;margin:8px 0}.image-link{padding:4px 8px;margin-top:8px;font-size:11px}.csv-download{display:block;padding:4px 8px;margin-top:8px;font-size:11px}
     @media(max-width:1100px){.grid{grid-template-columns:220px minmax(0,1fr)}aside{grid-column:1/-1}.trace-list{max-height:180px}}
     @media(max-width:700px){.grid{grid-template-columns:1fr}.chat{min-height:560px}.task-list{max-height:170px}aside{grid-column:auto}header{align-items:flex-start;flex-direction:column}.shell{padding:18px 12px 32px}form{gap:7px;padding:12px}button{padding:0 12px}}
     .site-preview{position:relative;width:100%;max-width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid #344766;border-radius:10px;background:white;margin:12px 0;--preview-scale:1}.site-preview iframe{position:absolute;top:0;left:0;width:1280px;height:720px;border:0;background:white;transform:scale(var(--preview-scale));transform-origin:0 0}
@@ -252,10 +252,53 @@
   }
   function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function linkifyUrls(escaped){return escaped.replace(/https:\/\/[^\s<>"']+/g,url=>`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);}
-  function addMessage(kind,text){
+  const CSV_REQUEST_RE=/csv|ｃｓｖ/i;
+  function csvColumnCount(line){
+    let cols=1,inQuotes=false;
+    for(let i=0;i<line.length;i++){
+      const ch=line[i];
+      if(ch==='"'){if(inQuotes&&line[i+1]==='"'){i++;continue;}inQuotes=!inQuotes;}
+      else if(ch===','&&!inQuotes)cols++;
+    }
+    return inQuotes?-1:cols;
+  }
+  function looksLikeCsvBlock(block){
+    const lines=block.split('\n').map(l=>l.trim()).filter(Boolean);
+    if(lines.length<2)return false;
+    const cols=csvColumnCount(lines[0]);
+    return cols>=2&&lines.every(line=>csvColumnCount(line)===cols);
+  }
+  function extractPlainCsv(text){
+    const lines=text.split('\n');let best=[],run=[],runCols=0;
+    for(const raw of lines){
+      const line=raw.trim(),cols=line?csvColumnCount(line):0;
+      if(cols>=2){if(run.length&&cols===runCols)run.push(line);else{if(run.length>best.length)best=run;run=[line];runCols=cols;}}
+      else{if(run.length>best.length)best=run;run=[];runCols=0;}
+    }
+    if(run.length>best.length)best=run;
+    return best.length>=2?best.join('\n'):null;
+  }
+  function extractCsvData(text,userPrompt=''){
+    const raw=String(text||'').replace(/\r\n?/g,'\n');
+    const csvFence=raw.match(/```csv[ \t]*\n([\s\S]*?)```/i);
+    if(csvFence){const content=csvFence[1].replace(/^\uFEFF/,'').trim();if(content)return content;}
+    if(!CSV_REQUEST_RE.test(String(userPrompt||'')))return null;
+    for(const match of raw.matchAll(/```(?:text|txt|plaintext)?[ \t]*\n([\s\S]*?)```/gi)){
+      const content=match[1].replace(/^\uFEFF/,'').trim();
+      if(content&&looksLikeCsvBlock(content))return content;
+    }
+    return extractPlainCsv(raw.replace(/```[\s\S]*?```/g,''));
+  }
+  function attachCsvDownload(element,text,userPrompt=''){
+    const csv=extractCsvData(text,userPrompt);if(!csv)return;
+    const button=document.createElement('button');button.type='button';button.className='csv-download';button.textContent='CSVをダウンロード';
+    button.onclick=()=>{const url=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='export.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+    element.appendChild(button);
+  }
+  function addMessage(kind,text,userPrompt=''){
     $('empty')?.remove();const el=document.createElement('div');el.className=`message ${kind}`;
     el.innerHTML=`<span class="label">${kind==='user'?'あなた':'gimmy-agent'}</span>${kind==='agent'?linkifyUrls(escapeHtml(text)):escapeHtml(text)}`;
-    $('messages').appendChild(el);if(kind==='agent'){addSpeakButton(el,text);if(typeof attachChatVideo==='function')attachChatVideo(el,text);}$('messages').scrollTop=$('messages').scrollHeight;return el;
+    $('messages').appendChild(el);if(kind==='agent'){addSpeakButton(el,text);attachCsvDownload(el,text,userPrompt);if(typeof attachChatVideo==='function')attachChatVideo(el,text);}$('messages').scrollTop=$('messages').scrollHeight;return el;
   }
   const SECRET_PATTERNS=[/\b(sk-(?:ant-|proj-)?)[A-Za-z0-9_-]{16,}/g,/\b(AIza)[0-9A-Za-z_-]{30,}/g,/\b(github_pat_)[A-Za-z0-9_]{20,}/g,/\b(gh[pousr]_)[A-Za-z0-9]{20,}/g,/\b(xox[abpr]-)[A-Za-z0-9-]{10,}/g,/\b(rnd_)[A-Za-z0-9]{16,}/g,/\b(r8_)[A-Za-z0-9]{16,}/g,/\b(AKIA)[0-9A-Z]{16}\b/g,/\b(ya29\.)[A-Za-z0-9_-]{20,}/g];
   function maskSecrets(text){let out=String(text);const token=ownerToken();if(token&&token.length>=8)out=out.split(token).join('[REDACTED]');for(const re of SECRET_PATTERNS)out=out.replace(re,(m,p)=>`${p}...${m.slice(-4)}`);return out.replace(/((?:postgres(?:ql)?|mysql|redis|rediss|mongodb(?:\+srv)?):\/\/)[^\s\/@:]+:[^\s\/@]+@/gi,'$1[REDACTED]@').replace(/(bearer\s+)[A-Za-z0-9._~+\/=-]{8,}/gi,'$1[REDACTED]');}
@@ -278,7 +321,8 @@
   function renderSecretConversation(){
     clearView();const state=secretStateFor(sessionId,true);const title=sessions.find(item=>item.session_id===sessionId)?.title||$('currentTask').textContent;
     $('currentTask').textContent=title;$('session').textContent='秘密の会話（タブ内のみ）';$('storageHint').textContent='シークレット会話はこのタブのメモリだけにあり、保存されません。';
-    for(const message of state.messages)addMessage(message.role==='user'?'user':'agent',message.content);
+    let lastUserPrompt='';
+    for(const message of state.messages){if(message.role==='user')lastUserPrompt=String(message.content||'');addMessage(message.role==='user'?'user':'agent',message.content,message.role==='user'?'':lastUserPrompt);}
     $('trace').replaceChildren();metrics({});showLatest('');updateSecretUi();
   }
   async function toggleSecretMode(){
@@ -352,7 +396,8 @@
     selectedImages=Array.isArray(data.pending_images)?data.pending_images.slice(0,MAX_IMAGES):[];
     renderAttachments();
     if(data.image_uploads_pending)$('imageStatus').textContent=`未完了の画像アップロードが${data.image_uploads_pending}件あります。接続・タスク読み込みで復旧を確認してください。`;
-    for(const message of data.messages||[]){const el=addMessage(message.role==='user'?'user':'agent',message.content);if(message.role==='user')renderHistoryImages(el,message.images||[],data.image_assets||{});else renderGeneratedImages(el,message.images||[],data.image_assets||{});}
+    let lastUserPrompt='';
+    for(const message of data.messages||[]){if(message.role==='user')lastUserPrompt=String(message.content||'');const el=addMessage(message.role==='user'?'user':'agent',message.content,message.role==='user'?'':lastUserPrompt);if(message.role==='user')renderHistoryImages(el,message.images||[],data.image_assets||{});else renderGeneratedImages(el,message.images||[],data.image_assets||{});}
     showLatest(data.latest_url);
     const run=data.last_run||null;if(run){metrics(run);for(const event of run.trace||[])trace(event.action,event);}
     const artifacts=data.artifacts||run?.artifacts||[];
@@ -604,7 +649,7 @@
       if(mode){
         const reply=typeof completed.text==='string'?completed.text:typeof completed.response==='string'?completed.response:'';
         if(!reply)throw new Error(secretSendError());
-        secretState.messages.push({role:'user',content:prompt},{role:'assistant',content:reply});addMessage('agent',reply);setConnectionStatus('オンライン');
+        secretState.messages.push({role:'user',content:prompt},{role:'assistant',content:reply});addMessage('agent',reply,prompt);setConnectionStatus('オンライン');
         if($('autoSpeak').checked)speak(reply);
       }else{
         const draft=$('prompt').value;inFlight.delete(owner);renderSession({...completed,last_run:completed});$('prompt').value=draft;if($('autoSpeak').checked)speak(completed.text||completed.response);if(manualInput&&!usedImages)disableManualInput();
