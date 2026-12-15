@@ -253,6 +253,7 @@
   function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function linkifyUrls(escaped){return escaped.replace(/https:\/\/[^\s<>"']+/g,url=>`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);}
   const CSV_REQUEST_RE=/csv|ｃｓｖ/i;
+  const CSV_HTML_TAG_RE=/<!doctype\s+html|<\/?(?:html|head|body|title|meta|style|script|div|span|p|br|textarea|button|input|form|label|table|thead|tbody|tr|th|td|a|section|main|header|footer|h[1-6]|ul|ol|li|pre|code)\b[^>]*>/i;
   function csvColumnCount(line){
     let cols=1,inQuotes=false;
     for(let i=0;i<line.length;i++){
@@ -263,6 +264,7 @@
     return inQuotes?-1:cols;
   }
   function looksLikeCsvBlock(block){
+    if(CSV_HTML_TAG_RE.test(block))return false;
     const lines=block.split('\n').map(l=>l.trim()).filter(Boolean);
     if(lines.length<2)return false;
     const cols=csvColumnCount(lines[0]);
@@ -271,7 +273,7 @@
   function extractPlainCsv(text){
     const lines=text.split('\n');let best=[],run=[],runCols=0;
     for(const raw of lines){
-      const line=raw.trim(),cols=line?csvColumnCount(line):0;
+      const line=raw.trim(),cols=line&&!CSV_HTML_TAG_RE.test(line)?csvColumnCount(line):0;
       if(cols>=2){if(run.length&&cols===runCols)run.push(line);else{if(run.length>best.length)best=run;run=[line];runCols=cols;}}
       else{if(run.length>best.length)best=run;run=[];runCols=0;}
     }
@@ -281,7 +283,7 @@
   function extractCsvData(text,userPrompt=''){
     const raw=String(text||'').replace(/\r\n?/g,'\n');
     const csvFence=raw.match(/```csv[ \t]*\n([\s\S]*?)```/i);
-    if(csvFence){const content=csvFence[1].replace(/^\uFEFF/,'').trim();if(content)return content;}
+    if(csvFence){const content=csvFence[1].replace(/^\uFEFF/,'').trim();if(content&&!CSV_HTML_TAG_RE.test(content))return content;}
     if(!CSV_REQUEST_RE.test(String(userPrompt||'')))return null;
     for(const match of raw.matchAll(/```(?:text|txt|plaintext)?[ \t]*\n([\s\S]*?)```/gi)){
       const content=match[1].replace(/^\uFEFF/,'').trim();
@@ -292,7 +294,7 @@
   function attachCsvDownload(element,text,userPrompt=''){
     const csv=extractCsvData(text,userPrompt);if(!csv)return;
     const button=document.createElement('button');button.type='button';button.className='csv-download';button.textContent='CSVをダウンロード';
-    button.onclick=()=>{const url=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='export.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+    button.onclick=()=>{const url=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}));const link=document.createElement('a');link.href=url;link.download='export.csv';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
     element.appendChild(button);
   }
   function addMessage(kind,text,userPrompt=''){

@@ -321,3 +321,30 @@ def test_analysis_of_an_image_is_not_an_image_request_but_html_as_a_topic_is():
     from karry_agent.core import _is_image_request
     assert not _is_image_request("自己紹介スライド画像を分析して、改善案を作って")
     assert _is_image_request("HTML入門ポスターを画像にして") and not _is_website_creation_request("HTML入門ポスターを画像にして")
+
+
+@pytest.mark.parametrize("prompt", [
+    "顧客リストをCSVにして",
+    "CSV出力して",
+    "このWebページの表をCSVにして",
+    "ホームページの情報をCSV出力してください",
+    "さっきのHTMLの内容をCSVに変換して",
+    "スライドのデータをCSV作成して",
+])
+def test_csv_requests_never_trigger_html_generation(prompt):
+    from karry_agent.core import _is_csv_request, _is_html_request
+    assert _is_csv_request(prompt)
+    assert not _is_html_request(prompt)
+    assert not _is_website_creation_request(prompt)
+
+
+def test_csv_request_omits_html_tool_in_agent_loop():
+    registry, prepare = registry_with_prepare()
+    client, generator = fake_client(model_response(text_part("```csv\n名前,メール\n田中,a@example.com\n```")))
+    agent = AgentCore(client=client, registry=registry)
+
+    result = agent.run("このWebページの顧客一覧をCSVにして")
+
+    assert result.status == "completed"
+    assert prepare.call_count == 0
+    assert "deploy_instant_website" not in _declared(generator.call_args_list[0].kwargs["config"])
