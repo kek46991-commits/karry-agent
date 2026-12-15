@@ -865,7 +865,7 @@ test('CSV replies show one download button that exports UTF-8 BOM export.csv',as
   assert.equal(buttons.length,1);
   buttons[0].click();
   assert.equal(created.length,1);
-  assert.equal(created[0].type,'text/csv;charset=utf-8');
+  assert.equal(created[0].type,'text/csv;charset=utf-8;');
   const bytes=await readBlobBytes(s.win,created[0]);
   assert.deepEqual([...bytes.subarray(0,3)],[0xef,0xbb,0xbf]);
   assert.equal(bytes.toString('utf8'),'\uFEFF名前,メール,会社\n田中太郎,tanaka@example.com,"株式会社A, 東京"\n佐藤花子,sato@example.com,株式会社B');
@@ -896,5 +896,8 @@ test('plain and generic-fenced CSV replies show a download button only when CSV 
 
   const noCsv=s.win.addMessage('agent','対象データがありませんでした。','CSVにして');
   assert.equal(noCsv.querySelectorAll('.csv-download').length,0);
+
+  const htmlWrapped=s.win.addMessage('agent','```csv\n<html><body><textarea>a,b\n1,2</textarea><button>コピー</button></body></html>\n```','CSVにして');
+  assert.equal(htmlWrapped.querySelectorAll('.csv-download').length,0);
   s.dom.window.close();
 });
